@@ -14,6 +14,7 @@ def verified_commands(monkeypatch):
     monkeypatch.setattr(cli, '_verify_cli', lambda kind, env: 'fixture-version')
     monkeypatch.setattr(upgrades, 'ensure_not_running', lambda kind: None)
     monkeypatch.setattr(cli, '_upgrade_native', lambda provider, env: SimpleNamespace(returncode=0))
+    monkeypatch.setattr(cli, 'upgrade_zcode', lambda env: 'fixture-version')
     monkeypatch.setattr(cli.subprocess, 'check_output', lambda *args, **kwargs: '11.0.0\n')
 
 
@@ -245,6 +246,21 @@ def test_upgrade_native_tool_does_not_run_npm(monkeypatch):
     with pytest.raises(SystemExit) as exc:
         cli.upgrade(tools=['antigravity'])
     assert exc.value.code == 0 and native == ['antigravity']
+
+
+def test_zcode_upgrade_uses_its_own_installer(monkeypatch, capsys):
+    npm = Mock(side_effect=AssertionError('a ZCode upgrade must not install Claude Code'))
+    zcode = Mock(return_value='0.18.0 (v4.0.0)')
+    monkeypatch.setattr(cli, '_run_npm', npm)
+    monkeypatch.setattr(cli, 'upgrade_zcode', zcode)
+
+    with pytest.raises(SystemExit) as exc:
+        cli.upgrade(tools=['glm', 'zcode'])
+
+    assert exc.value.code == 0
+    zcode.assert_called_once()
+    npm.assert_not_called()
+    assert 'ZCode CLI: 0.18.0 (v4.0.0)' in capsys.readouterr().out
 
 
 def test_upgrade_rejects_unknown_or_empty_selection():

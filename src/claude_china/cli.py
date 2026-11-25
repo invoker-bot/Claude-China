@@ -13,7 +13,8 @@ from .profiles import (
 )
 from .launcher import launch
 from .grok import find_npm_installation, home_binary, check_version as check_grok_version
-from .providers import PROVIDERS, get_cli_provider, get_provider
+from .providers import PROVIDERS, UPGRADE_PROVIDERS, ZCODE_CLI, get_provider, get_upgrade_provider
+from .zcode_upgrade import upgrade_zcode
 from . import __version__
 
 app = typer.Typer(
@@ -235,7 +236,10 @@ def upgrade_command(
     tools: Optional[List[str]] = typer.Argument(None, help="Tools to upgrade; default is every supported CLI"),
     exclude: Optional[List[str]] = typer.Option(None, "--exclude", help="Exclude a CLI from this upgrade; repeatable"),
 ):
-    """Upgrade all supported CLIs, or only the selected tools"""
+    """Upgrade all supported CLIs, or only the selected tools.
+
+    Use zcode to update ZCode CLI. The glm upgrade name is an alias for zcode.
+    """
     try:
         upgrade(tools=tools, exclude=exclude)
     except ValueError as exc:
@@ -422,10 +426,10 @@ def _verify_grok(command, env, version):
 
 def _selected_providers(tools=None, exclude=None):
     selected = []
-    excluded = {get_provider(kind).id for kind in exclude or []}
-    for kind in tools or [provider.id for provider in PROVIDERS]:
-        provider = get_cli_provider(kind)
-        if kind not in excluded and provider.id not in excluded and provider not in selected:
+    excluded = {get_upgrade_provider(kind).id for kind in exclude or []}
+    candidates = [get_upgrade_provider(kind) for kind in tools] if tools else UPGRADE_PROVIDERS
+    for provider in candidates:
+        if provider.id not in excluded and provider not in selected:
             selected.append(provider)
     if not selected:
         raise ValueError("No CLI tools selected")
@@ -463,6 +467,9 @@ def _upgrade_selected(selected, env):
         if provider.id != "grok":
             typer.echo(f"{provider.display}: {_verify_cli(provider.id, env)}")
     for provider in selected:
+        if provider.id == ZCODE_CLI.id:
+            typer.echo(f"{provider.display}: {upgrade_zcode(env)}")
+            continue
         if not provider.native_upgrade:
             continue
         typer.echo(f"Updating {provider.display} with its official installer...")

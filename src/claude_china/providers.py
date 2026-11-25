@@ -152,6 +152,19 @@ PROVIDERS = (
 
 _BY_ID = {provider.id: provider for provider in PROVIDERS}
 
+ZCODE_CLI = ProviderSpec(
+    id="zcode",
+    display="ZCode CLI",
+    command="zcode",
+    official_base_url="",
+    env={},
+    secret_field="",
+    auth_modes=(),
+)
+UPGRADE_PROVIDERS = tuple(provider for provider in PROVIDERS if provider.npm_package or provider.native_upgrade) + (
+    ZCODE_CLI,
+)
+
 
 def get_provider(kind):
     try:
@@ -167,6 +180,12 @@ def provider_ids():
 def get_cli_provider(kind):
     provider = get_provider(kind)
     return get_provider(provider.cli_alias) if provider.cli_alias else provider
+
+
+def get_upgrade_provider(kind):
+    if kind in ("glm", ZCODE_CLI.id):
+        return ZCODE_CLI
+    return get_cli_provider(kind)
 
 
 def safety_app_id(kind):
