@@ -11,11 +11,17 @@ let TERMINAL_DIRTY = false;
 let CLI_EDIT = null;
 let CLI_SAVING = false;
 let CLI_RETURN_FOCUS;
-const CLI_NAMES = { claude: 'Claude Code', codex: 'Codex CLI', grok: 'Grok CLI', 'antigravity': 'Antigravity CLI' };
-const CLI_BASE_URLS = { claude: 'https://api.anthropic.com', codex: 'https://api.openai.com/v1', grok: 'https://api.x.ai/v1', 'antigravity': '' };
-
 function cliTool(kind) { return TERMINALS.tools.find(tool => tool.id === kind); }
-function cliBaseUrlPlaceholder(kind) { return CLI_BASE_URLS[kind] || '留空使用 CLI 默认地址'; }
+function cliName(kind) { return cliTool(kind)?.display || kind; }
+function cliSymbol(kind) { return kind === 'claude' || kind === 'codex' ? appSymbol(kind) : icon('terminal'); }
+
+function renderCliFilters() {
+  const tools = [{id: 'all', display: '全部'}, ...TERMINALS.tools];
+  document.getElementById('terminal-filters').innerHTML = tools.map(tool => {
+    const active = tool.id === TERMINAL_FILTER;
+    return `<button type="button" data-tool="${esc(tool.id)}" class="${active ? 'is-active' : ''}" aria-pressed="${active}">${esc(tool.display)}</button>`;
+  }).join('');
+}
 
 function terminalError(message = '') {
   const el = document.getElementById('terminal-error');
@@ -31,14 +37,12 @@ async function refreshTerminals() {
     const result = await api().list_cli_profiles();
     if (!result.ok) throw new Error(result.error);
     TERMINALS = result.data;
-    for (const tool of TERMINALS.tools) {
-      CLI_NAMES[tool.id] = tool.display;
-      CLI_BASE_URLS[tool.id] = tool.official_base_url || '';
-    }
+    renderCliFilters();
+    document.getElementById('new-cli-profile').disabled = !TERMINALS.tools.length;
     const select = document.getElementById('terminal-launch-profile');
     const selected = select.value || TERMINALS.last_profile;
     const profiles = TERMINALS.profiles.filter(p => p.supported);
-    select.innerHTML = profiles.length ? profiles.map(p => `<option data-i18n-skip value="${esc(p.name)}">${esc(p.name)} · ${esc(CLI_NAMES[p.type])}</option>`).join('') : '<option value="">请先添加 CLI 配置</option>';
+    select.innerHTML = profiles.length ? profiles.map(p => `<option data-i18n-skip value="${esc(p.name)}">${esc(p.name)} · ${esc(cliName(p.type))}</option>`).join('') : '<option value="">请先添加 CLI 配置</option>';
     if (profiles.some(p => p.name === selected)) select.value = selected;
     select.disabled = !profiles.length;
     document.getElementById('terminal-new-session').disabled = !profiles.length;
@@ -122,8 +126,8 @@ function renderTerminalHistory() {
   const profile = TERMINALS.profiles.find(p => p.name === selectedTerminalProfile());
   note.textContent = profile ? `读取“${profile.name}”所用目录的本地会话，包含从其他入口启动的记录。` : '选择一条 CLI 配置来查看对应的历史。';
   if (profile && cliTool(profile.type)?.history_supported === false) {
-    note.textContent = '此 CLI 暂不支持历史会话，可在上方选择项目并新建会话。';
-    list.innerHTML = terminalEmpty('历史会话暂不可用', 'Antigravity CLI 目前仅支持新建会话和参数透传。');
+    note.textContent = '';
+    list.innerHTML = terminalEmpty('历史会话暂不可用', '此 CLI 暂不支持历史会话，可在上方选择项目并新建会话。');
     return;
   }
   if (TERMINAL_HISTORY.truncated) note.insertAdjacentHTML('beforeend', '<span> 仅显示最近 200 条。</span>');
@@ -138,7 +142,7 @@ function renderTerminalHistory() {
     const date = new Date(s.updated_at);
     const time = Number.isNaN(date.getTime()) ? '' : date.toLocaleString(I18n.locale(), {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit'});
     const favorite = terminalFavorite(s.directory);
-    return `<article class="terminal-session" data-session-index="${index}"><span class="terminal-session-icon" aria-hidden="true">${profile?.type === 'grok' || profile?.type === 'antigravity' ? icon('terminal') : appSymbol(profile?.type)}</span><div class="terminal-session-info"><h2 data-i18n-skip title="${esc(s.id)}">${esc(s.title)}</h2><p class="terminal-session-path" data-i18n-skip title="${esc(s.directory)}">${esc(s.directory)}</p><p class="terminal-session-meta">${esc(CLI_NAMES[profile?.type] || '')} · <span data-i18n-skip>${esc(time)}</span>${s.available ? '' : ' · 项目目录已不存在'}</p></div><div class="terminal-session-actions"><button class="icon-button ${favorite ? 'is-favorite' : ''}" type="button" data-session-action="favorite" aria-label="${favorite ? '取消收藏' : '收藏'}项目 ${esc(s.directory)}" aria-pressed="${favorite}" ${!s.available && !favorite ? 'disabled' : ''}>${icon('star')}</button><button class="btn" type="button" data-session-action="directory" ${s.available ? '' : 'disabled'} title="将此项目设为新会话目录">选用目录</button><button class="btn btn--key" type="button" data-session-action="resume" ${s.available ? '' : 'disabled'}>${icon('history')}继续会话</button></div></article>`;
+    return `<article class="terminal-session" data-session-index="${index}"><span class="terminal-session-icon" aria-hidden="true">${cliSymbol(profile?.type)}</span><div class="terminal-session-info"><h2 data-i18n-skip title="${esc(s.id)}">${esc(s.title)}</h2><p class="terminal-session-path" data-i18n-skip title="${esc(s.directory)}">${esc(s.directory)}</p><p class="terminal-session-meta">${esc(cliName(profile?.type) || '')} · <span data-i18n-skip>${esc(time)}</span>${s.available ? '' : ' · 项目目录已不存在'}</p></div><div class="terminal-session-actions"><button class="icon-button ${favorite ? 'is-favorite' : ''}" type="button" data-session-action="favorite" aria-label="${favorite ? '取消收藏' : '收藏'}项目 ${esc(s.directory)}" aria-pressed="${favorite}" ${!s.available && !favorite ? 'disabled' : ''}>${icon('star')}</button><button class="btn" type="button" data-session-action="directory" ${s.available ? '' : 'disabled'} title="将此项目设为新会话目录">选用目录</button><button class="btn btn--key" type="button" data-session-action="resume" ${s.available ? '' : 'disabled'}>${icon('history')}继续会话</button></div></article>`;
   }).join('');
 }
 
@@ -179,7 +183,7 @@ function renderTerminalProfiles() {
   const query = document.getElementById('terminal-search').value.trim().toLowerCase();
   const entries = TERMINALS.profiles.map((profile, index) => ({profile, index})).filter(({profile: p}) =>
     (TERMINAL_FILTER === 'all' || p.type === TERMINAL_FILTER) &&
-    `${p.name} ${CLI_NAMES[p.type] || p.type} ${p.endpoint || ''}`.toLowerCase().includes(query));
+    `${p.name} ${cliName(p.type)} ${p.endpoint || ''}`.toLowerCase().includes(query));
   const grid = document.getElementById('terminal-profiles');
   if (!entries.length) {
     grid.innerHTML = `<div class="terminal-empty">${icon('terminal')}<h2>${TERMINALS.profiles.length ? '没有匹配的配置' : '添加你的第一条 CLI 配置'}</h2><p>${TERMINALS.profiles.length ? '试试其他关键词，或切换工具类型。' : '已有 claudec 配置会自动显示在这里，也可以新建 API 或登录配置。'}</p></div>`;
@@ -187,9 +191,8 @@ function renderTerminalProfiles() {
   }
   grid.innerHTML = entries.map(({profile: p, index}) => {
     const tool = TERMINALS.tools.find(tool => tool.id === p.type);
-    const symbol = p.type === 'grok' || p.type === 'antigravity' ? icon('terminal') : appSymbol(p.type);
-    return `<article class="terminal-card" data-profile-index="${index}"><div class="terminal-card-top"><span class="terminal-tool-icon" aria-hidden="true">${symbol}</span><span class="terminal-tool-name">${esc(CLI_NAMES[p.type] || p.type)}</span><span class="terminal-detected ${tool?.installed ? 'is-installed' : ''}">${tool?.installed ? '已检测到' : '未检测到 CLI'}</span></div>` +
-      `<h2 data-i18n-skip>${esc(p.name)}</h2><p class="terminal-card-mode">${p.mode === 'login' ? '登录配置目录' : `API · ${p.has_secret ? '已保存密钥' : '未配置密钥'}`}</p>` +
+    return `<article class="terminal-card" data-profile-index="${index}"><div class="terminal-card-top"><span class="terminal-tool-icon" aria-hidden="true">${cliSymbol(p.type)}</span><span class="terminal-tool-name">${esc(cliName(p.type))}</span><span class="terminal-detected ${tool?.installed ? 'is-installed' : ''}">${tool?.installed ? '已检测到' : '未检测到 CLI'}</span></div>` +
+      `<h2 data-i18n-skip>${esc(p.name)}</h2><p class="terminal-card-mode">${p.mode === 'login' ? '登录配置目录' : `API · ${p.has_secret ? '已保存密钥' : '未配置密钥'}`}${p.agent_purge ? ' · agent-purge' : ''}</p>` +
       `<p class="terminal-endpoint" ${p.mode !== 'login' && p.endpoint ? 'data-i18n-skip' : ''}>${esc(p.mode === 'login' ? '使用独立登录目录' : p.endpoint || '默认服务地址')}</p>` +
       `<div class="terminal-card-actions"><button class="btn btn--key" type="button" data-cli-action="launch" ${p.supported ? '' : 'disabled'}>${icon('terminal')}启动终端</button>` +
       `<button class="icon-button" data-cli-action="edit" type="button" aria-label="编辑 ${esc(p.name)}" title="编辑配置">${icon('edit')}</button><button class="icon-button" data-cli-action="copy" type="button" aria-label="复制 ${esc(p.name)}" title="复制配置">${icon('copy')}</button><button class="icon-button terminal-delete" data-cli-action="delete" type="button" aria-label="删除 ${esc(p.name)}" title="删除配置">${icon('trash')}</button></div></article>`;
@@ -229,10 +232,21 @@ function renderCliMode() {
   document.getElementById('cli-manual-browser-row').hidden = !manualBrowser;
   document.getElementById('cli-credentials-path').required = login;
   // Hidden URL inputs must not prevent submitting a login configuration.
-  document.getElementById('cli-base-url').disabled = login || CLI_EDIT?.remove;
-  if (tool?.settings_provider && !CLI_EDIT?.remove) {
-    document.getElementById('cli-secret-hint').textContent = '保存时会启用 Antigravity CLI 的 Gemini API 认证，并保留其他 settings.json 设置。';
-  }
+  const baseUrl = document.getElementById('cli-base-url');
+  baseUrl.disabled = login || CLI_EDIT?.remove;
+  baseUrl.placeholder = tool?.official_base_url || '留空使用 CLI 默认地址';
+  document.getElementById('cli-model-row').hidden = !tool?.default_model;
+  document.getElementById('cli-model').placeholder = tool?.default_model || '';
+  document.getElementById('cli-agent-purge-row').hidden = !tool?.agent_purge_supported;
+  document.getElementById('cli-agent-purge-hint').textContent = TERMINALS.agent_purge_installed
+    ? '启动时套用 agent-purge 当前人设。'
+    : '启动前请安装 agent-purge 并将它加入 PATH。';
+  const hasSecret = CLI_EDIT?.hasSecret && kind === CLI_EDIT.type && modeSelect.value === CLI_EDIT.mode;
+  document.getElementById('cli-secret').placeholder = hasSecret ? '留空保留已保存的密钥' : '可选：输入 API 密钥或 Token';
+  document.getElementById('cli-clear-secret-row').hidden = !hasSecret;
+  document.getElementById('cli-secret-hint').textContent = tool?.settings_provider
+    ? '保存时会启用 Antigravity CLI 的 Gemini API 认证，并保留其他 settings.json 设置。'
+    : hasSecret ? '已保存密钥。留空保持不变；切换工具或认证方式会清除旧凭据。' : '密钥仅保存在本机配置中，不写入终端命令历史。';
 }
 
 function cliFormError(message = '') {
@@ -252,7 +266,8 @@ async function openCliEditor(profile = null, remove = false) {
       detail = result.data;
     } catch (error) { terminalError(error.message || '无法读取配置。'); return; }
   }
-  CLI_EDIT = { original: profile?.name || null, revision: detail?.revision || null, remove };
+  CLI_EDIT = { original: profile?.name || null, revision: detail?.revision || null, remove,
+    hasSecret: detail?.has_secret, type: detail?.type, mode: detail?.mode };
   document.getElementById('cli-dialog-title').textContent = remove ? '删除 CLI 配置' : profile ? '编辑 CLI 配置' : '新增 CLI 配置';
   document.getElementById('cli-submit').textContent = remove ? '删除配置' : '保存配置';
   document.getElementById('cli-submit').classList.toggle('btn--danger', remove);
@@ -262,18 +277,18 @@ async function openCliEditor(profile = null, remove = false) {
   if (remove) document.getElementById('cli-delete-description').textContent = `确定删除“${profile.name}”？`;
   else {
     document.getElementById('cli-name').value = detail?.name || '';
-    document.getElementById('cli-type').value = detail?.type || (TERMINAL_FILTER === 'all' ? 'claude' : TERMINAL_FILTER);
+    const tools = document.getElementById('cli-type');
+    tools.innerHTML = TERMINALS.tools.map(tool => `<option value="${esc(tool.id)}">${esc(tool.display)}</option>`).join('');
+    tools.value = detail?.type || (TERMINAL_FILTER === 'all' ? TERMINALS.tools[0].id : TERMINAL_FILTER);
     document.getElementById('cli-mode').value = detail?.mode || 'api';
     document.getElementById('cli-base-url').value = detail?.base_url || '';
-    document.getElementById('cli-base-url').placeholder = cliBaseUrlPlaceholder(document.getElementById('cli-type').value);
+    document.getElementById('cli-model').value = detail?.model || '';
+    document.getElementById('cli-agent-purge').checked = Boolean(detail?.agent_purge);
     document.getElementById('cli-credentials-path').value = detail?.credentials_path || '';
     document.getElementById('cli-manual-browser').checked = detail?.type === 'claude' && detail?.mode === 'login'
       ? detail.manual_browser_login !== false : true;
     document.getElementById('cli-proxy').value = detail?.proxy || '';
     document.getElementById('cli-default-args').value = detail?.default_args?.length ? JSON.stringify(detail.default_args, null, 2) : '';
-    document.getElementById('cli-secret').placeholder = detail?.has_secret ? '留空保留已保存的密钥' : '可选：输入 API 密钥或 Token';
-    document.getElementById('cli-clear-secret-row').hidden = !detail?.has_secret;
-    document.getElementById('cli-secret-hint').textContent = detail?.has_secret ? '已保存密钥。留空保持不变；切换工具或认证方式会清除旧凭据。' : '密钥仅保存在本机配置中，不写入终端命令历史。';
     renderCliMode();
   }
   document.getElementById('cli-profile-dialog').showModal();
@@ -301,8 +316,12 @@ async function submitCliProfile(event) {
         mode: document.getElementById('cli-mode').value, base_url: document.getElementById('cli-base-url').value,
         secret: document.getElementById('cli-secret').value, clear_secret: document.getElementById('cli-clear-secret').checked,
         credentials_path: document.getElementById('cli-credentials-path').value,
+        agent_purge: !document.getElementById('cli-agent-purge-row').hidden && document.getElementById('cli-agent-purge').checked,
         manual_browser_login: !document.getElementById('cli-manual-browser-row').hidden && document.getElementById('cli-manual-browser').checked,
         proxy: document.getElementById('cli-proxy').value, default_args: args};
+      if (payload.mode === 'api' && !document.getElementById('cli-model-row').hidden) {
+        payload.model = document.getElementById('cli-model').value.trim();
+      }
     } catch (_) { cliFormError('默认参数需填写 JSON 字符串数组，例如 ["--model", "sonnet"]。'); return; }
   }
   CLI_SAVING = true;
@@ -383,7 +402,11 @@ document.addEventListener('DOMContentLoaded', () => {
   for (const id of ['cli-dialog-close', 'cli-cancel']) document.getElementById(id).onclick = closeCliEditor;
   document.getElementById('cli-profile-dialog').addEventListener('cancel', event => { event.preventDefault(); closeCliEditor(); });
   document.getElementById('cli-mode').onchange = renderCliMode;
-  document.getElementById('cli-type').onchange = () => { document.getElementById('cli-base-url').placeholder = cliBaseUrlPlaceholder(document.getElementById('cli-type').value); renderCliMode(); };
+  document.getElementById('cli-type').onchange = () => {
+    for (const id of ['cli-base-url', 'cli-model', 'cli-secret']) document.getElementById(id).value = '';
+    document.getElementById('cli-clear-secret').checked = false;
+    renderCliMode();
+  };
 });
 
 async function openTerminalFolder(directory) {

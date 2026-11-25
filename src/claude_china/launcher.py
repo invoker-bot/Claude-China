@@ -1,11 +1,14 @@
 import json
 import os
+from pathlib import Path
 import shlex
 import sys
 import shutil
 import subprocess
 from typing import List
 
+from . import agent_purge
+from .config_paths import profile_api_home
 from .models import profile_from_dict, ApiProfile, LoginProfile, is_builtin_grok_api
 from .grok import find_npm_installation
 from .providers import PROVIDERS, get_provider, safety_app_id
@@ -35,7 +38,7 @@ MANAGED_ENV_VARS = frozenset(
     for spec in ENV_MAP.values()
     for env_var in spec["env"]
 ) | frozenset(CONFIG_DIR_ENV_VARS.values()) | frozenset(PROXY_ENV_VARS) | frozenset(
-    (MANUAL_BROWSER_MARKER, PREVIOUS_BROWSER)
+    (MANUAL_BROWSER_MARKER, PREVIOUS_BROWSER, agent_purge.REAL_BIN)
 ) | frozenset(
     env_var for provider in PROVIDERS for env_var in provider.managed_env
 )
@@ -102,8 +105,15 @@ def prepare_environment(profile, base_env=None):
         # Grok's public API is already the CLI default for API-key auth.
         # GROK_CLI_CHAT_PROXY_BASE_URL replaces the separate cli-chat-proxy
         # host, so an official api.x.ai URL must not be exported as that proxy.
+        provider = get_provider(ptype)
+        defaults = {}
+        if provider.isolated_api_home:
+            if not profile.api_key or any(char.isspace() or char == "\0" for char in profile.api_key):
+                raise ValueError(f"{provider.display} API profile requires a non-empty, single-line api_key")
+            env[provider.config_dir_env] = str(profile_api_home(ptype, profile.name).resolve())
+            defaults = {"base_url": provider.official_base_url, "model": provider.default_model}
         for env_var, config_key in spec["env"].items():
-            value = getattr(profile, config_key, None)
+            value = getattr(profile, config_key, None) or defaults.get(config_key)
             if not value:
                 continue
             if env_var == "GROK_CLI_CHAT_PROXY_BASE_URL" and is_builtin_grok_api(value):
@@ -112,7 +122,14 @@ def prepare_environment(profile, base_env=None):
         if ptype == "codex":
             from .codex_auth import prepare_environment as prepare_codex_environment
             prepare_codex_environment(profile, env)
-        provider = get_provider(ptype)
+        if ptype == "glm":
+            for key in list(env):
+                if key == "ANTHROPIC_API_KEY" or (sys.platform == "win32" and key.upper() == "ANTHROPIC_API_KEY"):
+                    env.pop(key)
+            for tier in ("HAIKU", "SONNET", "OPUS", "FABLE"):
+                env[f"ANTHROPIC_DEFAULT_{tier}_MODEL"] = env["ANTHROPIC_MODEL"]
+            env["API_TIMEOUT_MS"] = "3000000"
+            env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1"
         if provider.settings_provider:
             if not profile.api_key:
                 raise ValueError(f"API profile '{profile.name or ptype}' is missing api_key")
@@ -125,7 +142,7 @@ def prepare_environment(profile, base_env=None):
             env[env_var] = profile.proxy
 
     # On Windows, enable PowerShell tool for Claude Code
-    if sys.platform == "win32" and ptype == "claude":
+    if sys.platform == "win32" and spec["cmd"] == "claude":
         env.setdefault("CLAUDE_CODE_USE_POWERSHELL_TOOL", "1")
 
     return env
@@ -179,16 +196,55 @@ def merge_launch_args(
     return list(extra_args) + resolve_default_args(default_args)
 
 
+def find_executable(name, path=None):
+    which = shutil.which if path is None else lambda command: shutil.which(command, path=path)
+    if sys.platform == "win32":
+        return which(f"{name}.cmd") or which(name)
+    return which(name)
+
+
+def resolve_executable_argv(command, name, npm_package):
+    path = Path(command)
+    if sys.platform != "win32" or path.suffix.lower() not in (".cmd", ".bat", ".ps1"):
+        return [str(path)]
+    # Avoid passing user arguments through the npm batch shell on Windows.
+    modules = path.parent.parent if path.parent.name == ".bin" else path.parent / "node_modules"
+    try:
+        if not npm_package:
+            raise ValueError()
+        package = modules / npm_package
+        metadata = json.loads((package / "package.json").read_text(encoding="utf-8"))
+        entry = metadata.get("bin", {})
+        relative = entry.get(name) if isinstance(entry, dict) else entry
+        target = (package / relative).resolve(strict=True)
+        if package.resolve() not in target.parents or not target.is_file():
+            raise ValueError()
+        if target.suffix.lower() == ".exe":
+            return [str(target)]
+        local_node = path.parent / "node.exe"
+        node = str(local_node) if local_node.is_file() else shutil.which("node.exe")
+        if not node:
+            raise ValueError()
+        return [node, str(target)]
+    except (OSError, ValueError, TypeError, AttributeError):
+        raise ValueError(f"无法识别 {name} 的 npm 启动脚本，请检查该 CLI 和 Node.js 的安装。") from None
+
+
 def find_command(ptype):
     """Resolve the same installed CLI for both command-line and desktop entry."""
     if ptype not in ENV_MAP:
         raise ValueError(f"Unknown profile type '{ptype}'")
     cmd = ENV_MAP[ptype]['cmd']
-    # On Windows, npm global commands are .cmd files
-    if sys.platform == "win32":
-        cmd_path = shutil.which(f"{cmd}.cmd") or shutil.which(cmd)
-    else:
-        cmd_path = shutil.which(cmd)
+    cmd_path = find_executable(cmd)
+    if cmd_path:
+        shim = os.path.normcase(agent_purge.shim_directory())
+        if os.path.normcase(os.path.realpath(os.path.dirname(cmd_path))) == shim:
+            # Find the actual executable so the profile can select its launch path.
+            search_path = os.pathsep.join(
+                directory for directory in os.get_exec_path()
+                if os.path.normcase(os.path.realpath(directory.strip('"'))) != shim
+            )
+            cmd_path = find_executable(cmd, search_path)
 
     if ptype == "grok":
         installation = find_npm_installation()
@@ -204,18 +260,42 @@ def find_command(ptype):
     return cmd_path
 
 
-def prepare_profile_command(profile, command, arguments, env, cwd=None):
-    """Share authentication between the CLI and desktop terminal entry points."""
+def prepare_profile_command(profile, command, arguments, env, cwd=None, *, use_agent_purge=None, executable=None):
+    """Share authentication and launch options between CLI and Desktop."""
+    wrapper = []
+    if agent_purge.launch_enabled(profile, use_agent_purge):
+        provider = get_provider(profile.type)
+        if not provider.agent_purge_harness:
+            raise ValueError(f"{provider.display} does not support agent-purge profile launches")
+        wrapper = agent_purge.command_argv() + [provider.agent_purge_harness, "--"]
+        # Some npm native shims use batch syntax that upstream rejects for
+        # arguments containing spaces. Pin the resolved native executable.
+        if (sys.platform == "win32" and len(command) == 1
+                and Path(command[0]).name.lower() == provider.command + ".exe"):
+            real_bin = command[0]
+        else:
+            real_bin = executable or find_command(profile.type)
+        if not real_bin:
+            raise ValueError(f"'{provider.command}' was not found on PATH")
+        env[agent_purge.REAL_BIN] = real_bin
+        if profile.type == "kimi" and env.get("KIMI_CODE_HOME"):
+            env["KIMI_HOME"] = env["KIMI_CODE_HOME"]
+    arguments = list(arguments)
+    if profile.type == "deepseek" and not arguments:
+        arguments = ["web"]
+    if isinstance(profile, ApiProfile) and profile.type == "qwen":
+        arguments = ["--auth-type", "openai"] + arguments
     if isinstance(profile, ApiProfile) and profile.type == "codex":
         from .codex_auth import prepare_command
-        return prepare_command(profile, command, arguments, env, cwd=cwd)
-    return list(command) + list(arguments)
+        arguments = prepare_command(profile, command, arguments, env, cwd=cwd)[len(command):]
+    return (wrapper or list(command)) + arguments
 
 
-def launch(profile_dict, extra_args, use_default_args=True):
+def launch(profile_dict, extra_args, use_default_args=True, *, use_agent_purge=None):
     # Convert dict to dataclass
     profile = profile_from_dict(profile_dict)
     ptype = profile.type
+    provider = get_provider(ptype)
     if ptype not in ENV_MAP:
         print(f"Error: unknown profile type '{ptype}'.")
         sys.exit(1)
@@ -235,6 +315,13 @@ def launch(profile_dict, extra_args, use_default_args=True):
     from .desktop import config as desktop_config
     data = desktop_config.load_desktop_config()
     settings = desktop_config.get_safety_settings(data)
+    purge_enabled = agent_purge.launch_enabled(profile, use_agent_purge)
+    if purge_enabled:
+        try:
+            agent_purge.check_launch(provider, settings, data)
+        except ValueError as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            sys.exit(1)
     if settings.get("router_mode") is True:
         from .desktop import router
         from .desktop.platforms import get_backend
@@ -256,7 +343,7 @@ def launch(profile_dict, extra_args, use_default_args=True):
             sys.exit(1)
     from .desktop.playwright_guard import prepare_environment as guard_environment
     try:
-        env = guard_environment(env, ensure_router_clear=ptype == 'claude')
+        env = guard_environment(env, ensure_router_clear=cmd == 'claude')
     except ValueError as exc:
         print(str(exc), file=sys.stderr)
         sys.exit(1)
@@ -264,7 +351,7 @@ def launch(profile_dict, extra_args, use_default_args=True):
     final_args = merge_launch_args(extra_args, profile.default_args, use_default_args)
     full_cmd = [cmd_path] + final_args
 
-    if settings.get('router_mode') is True and ptype == 'claude':
+    if settings.get('router_mode') is True and cmd == 'claude':
         from .desktop import playwright_guard, router_guardian
         from .desktop.terminal_host import resolve_cli_argv
         guardian = None
@@ -287,10 +374,14 @@ def launch(profile_dict, extra_args, use_default_args=True):
     if sys.platform == "win32":
         from .desktop import cli_guard
         codex_api = ptype == "codex" and isinstance(profile, ApiProfile)
-        if cli_guard.enabled(data) or codex_api:
+        if cli_guard.enabled(data) or codex_api or purge_enabled or provider.isolated_api_home:
             from .desktop.terminal_host import resolve_cli_argv
-            command = resolve_cli_argv(ptype)
-            full_cmd, env = cli_guard.prepare(command + final_args, env, data)
+            try:
+                command = resolve_cli_argv(ptype)
+                full_cmd, env = cli_guard.prepare(command + final_args, env, data)
+            except ValueError as exc:
+                print(f"Error: {exc}", file=sys.stderr)
+                sys.exit(1)
             if cli_guard.enabled(data) and settings['enabled']:
                 from .desktop import egress, safety
                 from .desktop.platforms import get_backend
@@ -313,12 +404,13 @@ def launch(profile_dict, extra_args, use_default_args=True):
                     print('安全检查未通过：检测期间启动设置发生变化，请重试。', file=sys.stderr)
                     sys.exit(1)
             try:
-                full_cmd = prepare_profile_command(profile, full_cmd[:len(command)], final_args, env)
-                if codex_api and desktop_config.launch_settings_changed(data, desktop_config.load_desktop_config()):
+                full_cmd = prepare_profile_command(profile, full_cmd[:len(command)], final_args, env,
+                                                   use_agent_purge=purge_enabled, executable=cmd_path)
+                if (codex_api or purge_enabled) and desktop_config.launch_settings_changed(data, desktop_config.load_desktop_config()):
                     raise ValueError('检测期间启动设置发生变化，请重试。')
                 result = subprocess.run(full_cmd, env=env)
                 sys.exit(result.returncode)
-            except ValueError as exc:
+            except (OSError, ValueError) as exc:
                 print(f"Error: {exc}", file=sys.stderr)
                 sys.exit(1)
             except KeyboardInterrupt:
@@ -343,11 +435,12 @@ def launch(profile_dict, extra_args, use_default_args=True):
         # Pass the complete environment so removed profile variables do not
         # leak back in from the launcher process.
         try:
-            full_cmd = prepare_profile_command(profile, [cmd_path], final_args, env)
-            if (ptype == "codex" and isinstance(profile, ApiProfile)
+            full_cmd = prepare_profile_command(profile, [cmd_path], final_args, env,
+                                               use_agent_purge=purge_enabled, executable=cmd_path)
+            if ((purge_enabled or (ptype == "codex" and isinstance(profile, ApiProfile)))
                     and desktop_config.launch_settings_changed(data, desktop_config.load_desktop_config())):
                 raise ValueError('检测期间启动设置发生变化，请重试。')
-        except ValueError as exc:
+            os.execvpe(full_cmd[0], full_cmd, env)
+        except (OSError, ValueError) as exc:
             print(f"Error: {exc}", file=sys.stderr)
             sys.exit(1)
-        os.execvpe(cmd_path, full_cmd, env)

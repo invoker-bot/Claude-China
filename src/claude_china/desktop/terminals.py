@@ -8,8 +8,9 @@ from pathlib import Path
 import threading
 from urllib.parse import urlsplit
 
-from .. import config as cli_config
-from ..launcher import find_command, prepare_environment, prepare_profile_command, resolve_default_args, PROXY_ENV_VARS
+from .. import agent_purge, config as cli_config
+from ..launcher import (find_command, find_executable, prepare_environment, prepare_profile_command,
+                        resolve_default_args, PROXY_ENV_VARS)
 from ..models import VALID_TYPES, OFFICIAL_BASE_URLS, profile_from_dict, profile_to_dict
 from ..providers import PROVIDERS, get_provider, safety_app_id
 from . import config, safety, terminal_history
@@ -95,9 +96,10 @@ def _public(name, record, detail=False):
     kind, mode = record.get('type', ''), record.get('mode', 'api')
     result = {'name': name, 'type': kind, 'mode': mode, 'revision': _revision(record),
               'has_secret': bool(record.get('token') or record.get('api_key')),
+              'agent_purge': record.get('agent_purge') is True,
               'supported': kind in VALID_TYPES and mode in get_provider(kind).auth_modes}
     if detail:
-        result.update(base_url=record.get('base_url', ''), proxy=record.get('proxy', ''),
+        result.update(base_url=record.get('base_url', ''), model=record.get('model', ''), proxy=record.get('proxy', ''),
                       credentials_path=record.get('credentials_path', ''),
                       manual_browser_login=(kind == 'claude' and mode == 'login'
                                             and record.get('manual_browser_login') is not False),
@@ -134,7 +136,8 @@ class TerminalService:
         kind, mode = payload.get('type'), payload.get('mode')
         if kind not in VALID_TYPES or mode not in ('api', 'login'):
             raise ValueError('请选择支持的 CLI 工具和认证方式。')
-        if mode not in get_provider(kind).auth_modes:
+        provider = get_provider(kind)
+        if mode not in provider.auth_modes:
             raise ValueError('此 CLI 暂不支持所选认证方式。')
         arguments = payload.get('default_args', [])
         if not isinstance(arguments, list) or any(not isinstance(v, str) or '\0' in v for v in arguments):
@@ -146,6 +149,10 @@ class TerminalService:
                 raise ValueError('配置名称已存在，请使用其他名称。')
             value = {'name': name, 'type': kind, 'mode': mode, 'proxy': proxy or None,
                      'default_args': arguments}
+            if 'agent_purge' in payload:
+                value['agent_purge'] = payload['agent_purge']
+            elif old.get('type') == kind and old.get('agent_purge') is True:
+                value['agent_purge'] = True
             if mode == 'login':
                 credentials = _text(payload.get('credentials_path'), '登录配置目录', required=True)
                 if not Path(credentials).expanduser().is_absolute():
@@ -158,19 +165,23 @@ class TerminalService:
                 value['manual_browser_login'] = manual if kind == 'claude' else None
             else:
                 value['base_url'] = _url(payload.get('base_url') or OFFICIAL_BASE_URLS[kind], 'API 地址')
-                key = get_provider(kind).secret_field
+                key = provider.secret_field
                 secret = payload.get('secret', '')
                 if not isinstance(secret, str) or '\0' in secret or '\n' in secret or '\r' in secret:
                     raise ValueError('密钥格式无效。')
                 unchanged = old.get('type') == kind and old.get('mode', 'api') == mode
                 value[key] = None if payload.get('clear_secret') else secret or (old.get(key) if unchanged else None)
+                if 'model' in payload:
+                    value['model'] = payload['model']
+                elif unchanged:
+                    value['model'] = old.get('model')
             record = profile_to_dict(profile_from_dict(value))
-            if get_provider(kind).settings_provider:
+            if provider.settings_provider:
                 from ..antigravity import configure_gemini_api
                 configure_gemini_api()
             # Keep extension fields written by CLI versions this UI does not know.
             fields = {'name', 'type', 'mode', 'proxy', 'default_args', 'base_url', 'token', 'api_key', 'credentials_path',
-                      'manual_browser_login'}
+                      'manual_browser_login', 'model', 'agent_purge'}
             record = {**{k: v for k, v in old.items() if k not in fields}, **record}
             if original_name is not None:
                 del data['profiles'][original_name]
@@ -204,6 +215,7 @@ class TerminalService:
         return {'directory': prefs.get('directory') or str(Path.home()),
                 'recent_directories': recent, 'favorite_directories': favorites,
                 'last_profile': prefs.get('last_profile'),
+                'agent_purge_installed': bool(find_executable('agent-purge')),
                 'projects': [{'directory': p, 'name': Path(p).name or p,
                               'favorite': os.path.normcase(p) in favorite_keys, 'available': Path(p).is_dir()}
                              for p in projects],
@@ -211,6 +223,8 @@ class TerminalService:
                            'installed': bool(find_command(provider.id)),
                            'auth_modes': list(provider.auth_modes),
                            'official_base_url': provider.official_base_url,
+                           'default_model': provider.default_model,
+                           'agent_purge_supported': bool(provider.agent_purge_harness),
                            'history_supported': bool(provider.history_home),
                            'settings_provider': provider.settings_provider}
                           for provider in PROVIDERS]}
@@ -297,6 +311,9 @@ class TerminalService:
         from . import cli_guard, egress, playwright_guard
         settings = config.get_safety_settings(data)
         router_mode = settings.get('router_mode') is True
+        provider = get_provider(record['type'])
+        if record.get('agent_purge') is True:
+            agent_purge.check_launch(provider, settings, data)
         if router_mode:
             from . import router
             router.check_ready('playwright', data, self.backend)
@@ -318,7 +335,7 @@ class TerminalService:
             env.update({key: proxy for key in PROXY_ENV_VARS})
         if router_mode:
             env = router.direct_environment(env)
-        env = playwright_guard.prepare_environment(env, data=data, ensure_router_clear=record['type'] == 'claude')
+        env = playwright_guard.prepare_environment(env, data=data, ensure_router_clear=provider.command == 'claude')
         argv, env = cli_guard.prepare(argv, env, data=data)
         if settings['enabled'] or router_mode:
             app_id = safety_app_id(record['type'])
@@ -339,7 +356,7 @@ class TerminalService:
                 raise ValueError('安全检查未通过：' + report.get('reason', '无法确认环境。'))
             if router_mode:
                 router.check_ready('playwright', data, self.backend)
-                if record['type'] == 'claude':
+                if provider.command == 'claude':
                     self._router_context = {'baseline': report, 'settings': settings, 'data': data}
         argv = prepare_profile_command(profile, argv[:len(command)], arguments, env, cwd=directory)
         if config.launch_settings_changed(data, config.load_desktop_config()) or _existing(_read(), name) != record:

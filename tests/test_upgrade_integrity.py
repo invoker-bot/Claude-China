@@ -78,8 +78,8 @@ def test_running_npm_processes_block_before_npm_install(monkeypatch, tmp_path):
 def test_doctor_versions_reports_codex_mismatch(tmp_path, monkeypatch):
     monkeypatch.setattr(config, 'CONFIG_FILE', tmp_path / 'config.yaml')
     config.save_config({'profiles': {}})
-    monkeypatch.setattr(diagnostics, 'find_command', lambda kind: '/npm/' + kind)
     outputs = {'claude': '2.1.328', 'grok': 'grok 1.0.89', 'codex': 'codex-cli 0.167.1', 'antigravity': 'agy 1.0.0'}
+    monkeypatch.setattr(diagnostics, 'find_command', lambda kind: '/npm/' + kind if kind in outputs else None)
     monkeypatch.setattr(diagnostics, 'command_version', lambda kind: outputs[kind])
 
     def installation(kind):

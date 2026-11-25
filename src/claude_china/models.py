@@ -52,7 +52,9 @@ class ApiProfile(BaseProfile):
     """API mode: authenticate with a token/key and an optional endpoint."""
     base_url: str = ""
     token: Optional[str] = None      # Claude only
-    api_key: Optional[str] = None    # Non-Claude API providers
+    api_key: Optional[str] = None    # Providers that store their secret as an API key
+    model: Optional[str] = None
+    agent_purge: Optional[bool] = None
 
 
 @dataclass
@@ -60,6 +62,7 @@ class LoginProfile(BaseProfile):
     """Login mode: authenticate via an isolated credentials directory."""
     credentials_path: str = ""       # Path to existing OAuth credentials
     manual_browser_login: Optional[bool] = None
+    agent_purge: Optional[bool] = None
 
     @property
     def uses_manual_browser_login(self) -> bool:
@@ -77,7 +80,8 @@ def profile_from_dict(data: dict) -> BaseProfile:
         raise ValueError(f"Unknown profile type '{ptype}'")
     if mode not in ("api", "login"):
         raise ValueError(f"Unknown profile mode '{mode}'")
-    if mode not in get_provider(ptype).auth_modes:
+    provider = get_provider(ptype)
+    if mode not in provider.auth_modes:
         raise ValueError(f"{ptype} does not support {mode} mode")
     for key in ("name", "proxy", "base_url", "token", "api_key", "credentials_path"):
         if data.get(key) is not None and not isinstance(data.get(key), str):
@@ -86,6 +90,18 @@ def profile_from_dict(data: dict) -> BaseProfile:
     _validate_url(data.get("proxy"), "proxy", ("http", "https", "socks5", "socks5h"))
     proxy = data.get("proxy")
     default_args = data.get("default_args")
+    agent_purge = data.get("agent_purge")
+    if agent_purge is not None and not isinstance(agent_purge, bool):
+        raise ValueError("agent_purge must be true or false")
+    if agent_purge and not provider.agent_purge_harness:
+        raise ValueError(f"{provider.display} does not support agent-purge profile launches")
+    model = data.get("model")
+    if model is not None:
+        if not isinstance(model, str) or any(ord(char) < 32 for char in model):
+            raise ValueError("model must be a printable string")
+        model = model.strip() or None
+        if model and (not provider.default_model or mode != "api"):
+            raise ValueError(f"{ptype} {mode} profiles do not support a model override")
 
     if mode == "login":
         credentials_path = data.get("credentials_path", "")
@@ -103,6 +119,7 @@ def profile_from_dict(data: dict) -> BaseProfile:
             manual_browser_login=manual_browser_login,
             proxy=proxy,
             default_args=default_args,
+            agent_purge=agent_purge,
         )
     else:
         # API mode (default for all types)
@@ -114,6 +131,8 @@ def profile_from_dict(data: dict) -> BaseProfile:
             api_key=data.get("api_key"),
             proxy=proxy,
             default_args=default_args,
+            agent_purge=agent_purge,
+            model=model,
         )
 
 

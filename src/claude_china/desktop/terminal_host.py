@@ -13,38 +13,16 @@ import time
 import uuid
 
 from ..config_paths import config_dir
-from ..launcher import find_command
-from ..providers import PROVIDERS
+from ..launcher import find_command, resolve_executable_argv
+from ..providers import get_cli_provider
 from . import process
-
-PACKAGES = {provider.id: provider.npm_package for provider in PROVIDERS if provider.npm_package}
-
 
 def resolve_cli_argv(kind):
     command = find_command(kind)
     if not command:
         raise ValueError(f'未找到 {kind} CLI，请先安装并确保命令在 PATH 中。')
-    path = Path(command)
-    if sys.platform != 'win32' or path.suffix.lower() not in ('.cmd', '.bat', '.ps1'):
-        return [str(path)]
-    # Invoke the npm package entry directly. A .cmd shell can reinterpret
-    # user-supplied arguments (% expansion, &, quotes) even with shell=False.
-    package = path.parent / 'node_modules' / PACKAGES[kind]
-    try:
-        metadata = json.loads((package / 'package.json').read_text(encoding='utf-8'))
-        entry = metadata.get('bin', {})
-        relative = entry.get(kind) if isinstance(entry, dict) else entry
-        target = (package / relative).resolve(strict=True)
-        if package.resolve() not in target.parents or not target.is_file():
-            raise ValueError()
-        if target.suffix.lower() == '.exe':
-            return [str(target)]
-        node = str(path.parent / 'node.exe') if (path.parent / 'node.exe').is_file() else shutil.which('node.exe')
-        if not node:
-            raise ValueError()
-        return [node, str(target)]
-    except (OSError, ValueError, TypeError):
-        raise ValueError(f'无法识别 {kind} 的 npm 启动脚本，请检查该 CLI 和 Node.js 的安装。') from None
+    provider = get_cli_provider(kind)
+    return resolve_executable_argv(command, provider.command, provider.npm_package)
 
 
 def jobs_dir():

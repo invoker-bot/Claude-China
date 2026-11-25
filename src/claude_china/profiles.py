@@ -99,6 +99,11 @@ def add_profile(config):
             secret_field = get_provider(ptype).secret_field
             prompt = "Auth token: " if secret_field == "token" else "API key: "
             profile_data[secret_field] = _secret_input(prompt).strip()
+            default_model = get_provider(ptype).default_model
+            if default_model:
+                model = input(f"Model [{default_model}]: ").strip()
+                if model:
+                    profile_data["model"] = model
 
     # Optional proxy for all types
     proxy = input("Proxy (optional, e.g., http://127.0.0.1:7890): ").strip()
@@ -122,7 +127,7 @@ def add_profile(config):
 
 
 def create_profile_data(name, ptype, mode="api", base_url=None, secret="",
-                        credentials_path=None, proxy=None, default_args=None):
+                        credentials_path=None, proxy=None, default_args=None, *, model=None, agent_purge=None):
     name = (name or "").strip()
     if not name:
         raise ValueError("Profile name cannot be empty")
@@ -136,6 +141,10 @@ def create_profile_data(name, ptype, mode="api", base_url=None, secret="",
         record["proxy"] = proxy
     if default_args:
         record["default_args"] = default_args
+    if model is not None:
+        record["model"] = model
+    if agent_purge is not None:
+        record["agent_purge"] = agent_purge
     if mode == "login":
         if secret:
             raise ValueError("Login profiles do not accept an API secret")
@@ -165,14 +174,14 @@ def update_profile_data(record, changes):
             raise ValueError("Profile name must be at most 80 printable characters")
         updated["name"] = name
     if mode != old_mode:
-        for key in ("base_url", "token", "api_key", "credentials_path", "manual_browser_login"):
+        for key in ("base_url", "token", "api_key", "credentials_path", "manual_browser_login", "model"):
             updated.pop(key, None)
         updated["mode"] = mode
         if mode == "login":
             updated["credentials_path"] = f"~/.{provider.id}-profiles/{updated['name']}"
         else:
             updated["base_url"] = provider.official_base_url
-    for key in ("base_url", "credentials_path"):
+    for key in ("base_url", "credentials_path", "model", "agent_purge"):
         if changes.get(key) is not None:
             updated[key] = changes[key]
     if changes.get("clear_proxy"):
@@ -228,6 +237,11 @@ def show_profile(config, name, reveal=False):
             secret = profile_dict.get(secret_field)
             print(f"Base URL: {base_url}")
             print(f"{label}: {_secret_display(secret, reveal)}")
+            if get_provider(profile.type).default_model:
+                print(f"Model: {profile.model or get_provider(profile.type).default_model}")
+
+    if profile.agent_purge:
+        print("Agent-purge: enabled")
 
     # Display proxy if set
     if profile.proxy:

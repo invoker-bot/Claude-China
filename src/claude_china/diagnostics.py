@@ -2,11 +2,12 @@ import os
 from pathlib import Path
 import subprocess
 
+from . import agent_purge
 from .antigravity import validate_gemini_api
 from .config import load_config
 from .launcher import clear_managed_environment, find_command
 from .models import profile_from_dict
-from .providers import PROVIDERS, get_provider
+from .providers import PROVIDERS, get_cli_provider, get_provider
 
 
 def command_version(kind, env=None):
@@ -52,7 +53,7 @@ def collect(profile_name=None, versions=False):
         if versions and command and not item["error"]:
             try:
                 item["version"] = command_version(kind)
-                if provider.npm_package:
+                if get_cli_provider(kind).npm_package:
                     from .upgrades import check_npm_installation
                     installation = check_npm_installation(kind, command, item["version"], required=False)
                     if installation is None:
@@ -71,6 +72,11 @@ def collect(profile_name=None, versions=False):
         errors, warnings = [], []
         if not find_command(profile.type):
             errors.append(f"{provider.command} was not found on PATH")
+        if profile.agent_purge:
+            try:
+                agent_purge.command_argv()
+            except ValueError as exc:
+                errors.append(str(exc))
         if record.get("mode", "api") == "login":
             if not profile.credentials_path:
                 errors.append("credentials_path is missing")
@@ -80,7 +86,7 @@ def collect(profile_name=None, versions=False):
             secret = getattr(profile, provider.secret_field, None)
             if not secret:
                 message = "no API secret is saved"
-                if provider.settings_provider:
+                if provider.settings_provider or provider.isolated_api_home:
                     errors.append(message)
                 else:
                     warnings.append(message)

@@ -4,8 +4,9 @@ Launch your AI coding apps, resume CLI sessions, and keep your project profiles
 in one place.
 
 `claude-china` gives each profile its own provider, endpoint, credentials,
-proxy, and default arguments. The `claudec` command then starts Claude Code,
-OpenAI Codex, Grok, or Google Antigravity CLI (`agy`) using that profile.
+proxy, and default arguments. Use the profile from `claudec` or the Desktop
+terminal workspace to launch Claude Code, Codex, Grok, Antigravity, DeepSeek
+Harness, Kimi Code, Qwen Code, or GLM through Claude Code.
 
 Repository: [invoker-bot/Claude-China](https://github.com/invoker-bot/Claude-China)
 · Desktop: [Download](https://github.com/invoker-bot/Claude-China/releases/latest)
@@ -280,6 +281,10 @@ The supported AI CLIs are:
 - OpenAI Codex: `@openai/codex`
 - Grok: `@xai-official/grok`
 - Antigravity CLI: native `agy` command, installed by Google's official installer
+- DeepSeek Harness: `@deepseek-ai/dsh` (`dsh`)
+- Kimi Code CLI: `@moonshot-ai/kimi-code` (`kimi`)
+- Qwen Code: `@qwen-code/qwen-code` (`qwen`)
+- GLM Coding Plan: Claude Code with a BigModel or Z.ai API key
 
 `claudec upgrade` updates every supported CLI by default. Select tools positionally,
 or repeat `--exclude` to keep specific CLIs uninstalled or unchanged:
@@ -289,9 +294,12 @@ claudec upgrade
 claudec upgrade claude codex
 claudec upgrade --exclude grok --exclude antigravity
 claudec upgrade antigravity
+claudec upgrade deepseek kimi qwen
 ```
 
-Claude, Codex and Grok use npm. Antigravity uses Google's native installer and
+Use Node.js 24.9 or newer when installing all the npm-backed CLIs, including
+DeepSeek Harness. `claudec upgrade glm` upgrades its shared Claude Code client.
+Antigravity uses Google's native installer and
 self-updater, never an npm compatibility package. Every selected CLI is checked
 by running its actual `--version` command after installation. npm-backed tools
 also compare that version with the package metadata and reject PATH shadowing or
@@ -381,6 +389,61 @@ claudec doctor google --versions
 Profile mutations use a cross-process read/modify/write transaction. Invalid
 provider IDs, authentication modes, URLs, proxies and relative login directories
 are rejected instead of being silently reinterpreted.
+
+### DeepSeek, Kimi, Qwen and GLM
+
+Use `claudec add` or **我的终端 → 新增配置** to select a tool. Both entry points
+share the key, endpoint, proxy and default arguments. Kimi, Qwen and GLM API
+profiles also accept a model override through `claudec add --model`,
+`claudec edit --model`, or the **模型** field.
+
+| Profile type | Client | Default API setup |
+| --- | --- | --- |
+| `deepseek` | [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) | DeepSeek API key and the client’s built-in endpoint |
+| `kimi` | [Kimi Code CLI](https://github.com/MoonshotAI/kimi-code) | Kimi Code key, `https://api.kimi.com/coding/v1`, `kimi-for-coding` |
+| `qwen` | [Qwen Code](https://qwenlm.github.io/qwen-code-docs/en/users/configuration/auth/) | DashScope key, `https://dashscope.aliyuncs.com/compatible-mode/v1`, `qwen3-coder-plus` |
+| `glm` | [Claude Code with GLM](https://docs.bigmodel.cn/cn/coding-plan/tool/claude) | BigModel Coding Plan key, `https://open.bigmodel.cn/api/anthropic`, `glm-5.3-flash` |
+
+Choose the base URL and model that match your key for Kimi Platform, Alibaba
+Coding Plan or regional endpoints. For a [Z.ai Coding Plan key](https://docs.z.ai/devpack/tool/claude),
+set the GLM base URL to `https://api.z.ai/api/anthropic`.
+
+API profiles for these four tools use their own client data directories under
+`~/.claudec`. DeepSeek, Kimi and Qwen also support login profiles. Select a
+credentials directory, then sign in through the DeepSeek Web UI, Kimi `/login`,
+or Qwen `/auth`. DeepSeek opens the Harness Web UI when launched without
+arguments. Use `web` before Web options, or select a native profile explicitly.
+
+```bash
+printf '%s\n' "$DASHSCOPE_API_KEY" | claudec add --name work-qwen --type qwen --secret-stdin
+claudec run work-qwen
+claudec run my-deepseek web --no-open
+claudec run my-deepseek --profile headless "Summarize this project"
+```
+
+### Agent-purge personas
+
+Install [agent-purge](https://zichuanlan.github.io/agent-purge/reference/cli) on
+`PATH` and manage its persona library with `claudec agent-purge`. The subcommand
+forwards arguments and returns the tool's exit status. `claudec agent-purge web`
+opens its local console.
+
+```bash
+npm install -g agent-purge
+claudec agent-purge ls
+claudec agent-purge use <persona-id>
+claudec run --agent-purge work-qwen
+claudec edit work-qwen --agent-purge
+claudec run --no-agent-purge work-qwen
+```
+
+**使用 agent-purge** in the Desktop profile editor saves the same preference as
+`claudec edit`. The one-run flags override the stored value. The wrapper uses
+the active persona and mode from agent-purge and passes through the profile’s
+credentials, proxy, directory and CLI arguments. Profile wrapping is available
+for Claude Code, Codex, Grok, Antigravity, Kimi, Qwen and GLM. DeepSeek Harness
+profiles use the native `dsh` entry point. For a CLI launch protected by an
+executable-bound TUN or Claude router guardian, use the direct launch path.
 
 ### Codex CLI API authentication
 
@@ -709,10 +772,10 @@ Antigravity CLI or provider accounts.
 
 ### My Terminals
 
-**我的终端**, next to **我的应用**, manages Claude Code, Codex CLI, Grok CLI
-and Antigravity CLI profiles in the same `~/.claudec/config.yaml` used by
-`claudec`. Search or filter profiles, create supported API or login profiles,
-edit/rename, copy and delete them.
+**我的终端**, next to **我的应用**, manages the same CLI profiles as `claudec`,
+including DeepSeek Harness, Kimi Code, Qwen Code and GLM. Search or filter
+profiles, create supported API or login profiles, edit/rename, copy and delete
+them.
 Editing leaves an existing key unchanged when the key field is blank; explicitly
 clear it to remove it. Stored keys are not returned to the page. Deleting a
 profile keeps its project files and login directory. Refresh to load external
@@ -731,8 +794,8 @@ CLI history, including sessions started outside the launcher. Search by title
 or project and choose **继续会话** to resume the exact conversation. **常用项目**
 keeps starred and recent directories ready for **新建会话** with the selected
 profile. Missing directories are shown but cannot be launched. Resume repeats
-the same environment checks and injection as a new session. Antigravity CLI can
-start new sessions but is explicitly excluded from local history and resume.
+the same environment checks and injection as a new session. For Antigravity,
+DeepSeek, Kimi, Qwen and GLM, the workspace provides new-session launch controls.
 
 Windows uses PowerShell, macOS uses Terminal (automation permission may be
 required), and Linux uses an installed terminal such as GNOME Terminal, Konsole

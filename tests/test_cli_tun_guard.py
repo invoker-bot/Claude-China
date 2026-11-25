@@ -95,7 +95,7 @@ def test_discover_registers_native_cli_and_a_private_node_not_the_shared_node(tm
         path.write_bytes(b"fixture")
     monkeypatch.setattr(terminal_host, "resolve_cli_argv", lambda kind: {
         "claude": [str(claude)], "codex": [str(node), str(codex_entry)],
-        "grok": [str(node), str(grok_entry)], "antigravity": [str(agy)]}[kind])
+        "grok": [str(node), str(grok_entry)], "antigravity": [str(agy)]}.get(kind, []))
     monkeypatch.setattr(cli_config, "load_config", lambda: {"profiles": {
         "login": {"type": "grok", "credentials_path": str(grok_exe.parent.parent)}}})
     targets = set(cli_guard.discover(create=True))

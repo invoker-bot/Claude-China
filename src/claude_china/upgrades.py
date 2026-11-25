@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 from .launcher import clear_managed_environment, find_command
-from .providers import get_provider
+from .providers import get_cli_provider, get_provider
 
 
 @dataclass(frozen=True)
@@ -21,7 +21,7 @@ class NpmInstallation:
 
 
 def find_npm_installation(kind) -> Optional[NpmInstallation]:
-    provider = get_provider(kind)
+    provider = get_cli_provider(kind)
     if not provider.npm_package:
         return None
     npm = shutil.which("npm.cmd" if sys.platform == "win32" else "npm")
@@ -131,7 +131,7 @@ def validate_native_package(kind):
 
 def verify_installation(kind, env=None):
     from .diagnostics import command_version
-    provider = get_provider(kind)
+    provider = get_cli_provider(kind)
     validate_native_package(kind)
     output = command_version(kind, env)
     if provider.npm_package:

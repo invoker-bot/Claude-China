@@ -20,6 +20,10 @@ SERVICE_DOMAINS = {
     "codex": ("chatgpt.com", "openai.com", "oaistatic.com", "oaiusercontent.com"),
     "grok-bot": ("grok.com", "x.ai", "x.com"),
     "antigravity": ("antigravity.google", "googleapis.com", "google.com", "gstatic.com", "googleusercontent.com"),
+    "deepseek": ("deepseek.com", "deepseeki.com"),
+    "kimi": ("kimi.com", "kimi.ai", "moonshot.cn", "moonshot.ai"),
+    "qwen": ("qwen.ai", "aliyuncs.com", "qwencloudapi.com", "qianwenaiapi.com"),
+    "glm": ("bigmodel.cn", "z.ai", "claude.ai", "claude.com", "anthropic.com"),
 }
 
 

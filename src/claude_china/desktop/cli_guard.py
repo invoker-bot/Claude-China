@@ -87,6 +87,8 @@ def discover(create=False):
 
     targets = set()
     for provider in PROVIDERS:
+        if provider.cli_alias:
+            continue
         kind = provider.id
         try:
             argv = resolve_cli_argv(kind)

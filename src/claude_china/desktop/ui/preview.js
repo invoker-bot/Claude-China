@@ -83,6 +83,16 @@ if (new URLSearchParams(location.search).has("preview")) {
     {name:'个人账号', type:'grok', mode:'login', credentials_path:'~/.claudec/accounts/personal', has_secret:false, default_args:[], revision:'preview-grok'},
     {name:'Gemini API', type:'antigravity', mode:'api', base_url:'', has_secret:true, default_args:['--mode', 'plan'], revision:'preview-antigravity'},
   ];
+  const terminalTools = [
+    {id:'claude', display:'Claude Code', installed:true, auth_modes:['api','login'], official_base_url:'https://api.anthropic.com', history_supported:true, agent_purge_supported:true},
+    {id:'codex', display:'Codex CLI', installed:true, auth_modes:['api','login'], official_base_url:'https://api.openai.com/v1', history_supported:true, agent_purge_supported:true},
+    {id:'grok', display:'Grok CLI', installed:false, auth_modes:['api','login'], official_base_url:'https://api.x.ai/v1', history_supported:true, agent_purge_supported:true},
+    {id:'antigravity', display:'Antigravity CLI', installed:true, auth_modes:['api'], settings_provider:'gemini', history_supported:false, agent_purge_supported:true},
+    {id:'deepseek', display:'DeepSeek Harness', installed:true, auth_modes:['api','login'], history_supported:false, agent_purge_supported:false},
+    {id:'kimi', display:'Kimi Code CLI', installed:true, auth_modes:['api','login'], official_base_url:'https://api.kimi.com/coding/v1', default_model:'kimi-for-coding', history_supported:false, agent_purge_supported:true},
+    {id:'qwen', display:'Qwen Code', installed:true, auth_modes:['api','login'], official_base_url:'https://dashscope.aliyuncs.com/compatible-mode/v1', default_model:'qwen3-coder-plus', history_supported:false, agent_purge_supported:true},
+    {id:'glm', display:'GLM (Claude Code)', installed:true, auth_modes:['api'], official_base_url:'https://open.bigmodel.cn/api/anthropic', default_model:'glm-5.3-flash', history_supported:false, agent_purge_supported:true},
+  ];
   let terminalDirectory = 'D:\\Projects\\my-project';
   let terminalRecent = [terminalDirectory, 'D:\\Projects\\docs-site'];
   let terminalFavorites = [terminalDirectory];
@@ -91,7 +101,10 @@ if (new URLSearchParams(location.search).has("preview")) {
     {id:'019a1111-2222-7333-8444-666666666666',title:'整理文档站点与导航',directory:'D:\\Projects\\docs-site',updated_at:'2026-10-20T09:15:00Z',available:true},
     {id:'019a1111-2222-7333-8444-777777777777',title:'旧版页面探索',directory:'D:\\Archived\\old-project',updated_at:'2026-10-18T03:00:00Z',available:false},
   ];
-  const cliPublic = p => ({...clone(p), supported:true, endpoint:p.base_url ? new URL(p.base_url).hostname : ''});
+  const cliPublic = p => {
+    const baseUrl = p.base_url || terminalTools.find(tool => tool.id === p.type)?.official_base_url;
+    return {...clone(p), supported:true, endpoint:p.mode === 'api' && baseUrl ? new URL(baseUrl).hostname : ''};
+  };
   const cliFailure = () => ({ok:false, error:'此配置已发生变化，请重新打开后再操作。'});
   const takeoverEnabled = {};
   const demoPrices = {
@@ -154,12 +167,13 @@ if (new URLSearchParams(location.search).has("preview")) {
     },
     list_cli_profiles: async () => ({ok:true, data:{directory:terminalDirectory, recent_directories:clone(terminalRecent),favorite_directories:clone(terminalFavorites),
       projects:[...new Set([...terminalFavorites,...terminalRecent])].map(directory=>({directory,name:directory.split('\\').pop(),favorite:terminalFavorites.includes(directory),available:true})),
-      tools:[{id:'claude',display:'Claude Code',installed:true,auth_modes:['api','login'],official_base_url:'https://api.anthropic.com',history_supported:true},{id:'codex',display:'Codex CLI',installed:true,auth_modes:['api','login'],official_base_url:'https://api.openai.com/v1',history_supported:true},{id:'grok',display:'Grok CLI',installed:false,auth_modes:['api','login'],official_base_url:'https://api.x.ai/v1',history_supported:true},{id:'antigravity',display:'Antigravity CLI',installed:true,auth_modes:['api'],official_base_url:'',history_supported:false,settings_provider:'gemini'}],
+      tools:clone(terminalTools), agent_purge_installed:!modes.has('agent-purge-missing'),
       profiles:cliProfiles.map(cliPublic)}}),
     list_cli_history: async name => {
       const profile=cliProfiles.find(p=>p.name===name);if(!profile)return cliFailure();
       if(modes.get('history')==='error')return {ok:false,error:'无法读取历史目录（预览）'};
-      return {ok:true,data:{sessions:modes.has('empty-history')||profile.type==='grok'||profile.type==='antigravity'?[]:clone(terminalSessions),warnings:[],truncated:false}};
+      const hasHistory = terminalTools.find(tool => tool.id === profile.type)?.history_supported;
+      return {ok:true,data:{sessions:modes.has('empty-history') || !hasHistory || profile.type==='grok' ? [] : clone(terminalSessions),warnings:[],truncated:false}};
     },
     set_terminal_favorite: async (directory, favorite) => {
       if(!directory.trim())return {ok:false,error:'请选择项目目录。'};

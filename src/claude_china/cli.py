@@ -4,6 +4,7 @@ import subprocess
 from typing import Optional, List
 
 import typer
+from typer.core import TyperCommand
 
 from .config import load_config, transaction
 from .profiles import (
@@ -12,7 +13,7 @@ from .profiles import (
 )
 from .launcher import launch
 from .grok import find_npm_installation, home_binary, check_version as check_grok_version
-from .providers import PROVIDERS, get_provider
+from .providers import PROVIDERS, get_cli_provider, get_provider
 from . import __version__
 
 app = typer.Typer(
@@ -94,13 +95,15 @@ def add_command(
     kind: Optional[str] = typer.Option(None, "--type", help="CLI provider id"),
     mode: Optional[str] = typer.Option(None, "--mode", help="api or login, when supported"),
     base_url: Optional[str] = typer.Option(None, "--base-url"),
+    model: Optional[str] = typer.Option(None, "--model", help="Model for Kimi, Qwen or GLM API profiles"),
     credentials_path: Optional[str] = typer.Option(None, "--credentials-path"),
     proxy: Optional[str] = typer.Option(None, "--proxy"),
     default_args: Optional[str] = typer.Option(None, "--default-args"),
     secret_stdin: bool = typer.Option(False, "--secret-stdin", help="Read the API secret from standard input"),
+    agent_purge: Optional[bool] = typer.Option(None, "--agent-purge/--no-agent-purge", help="Save the agent-purge launch preference"),
 ):
     """Add a profile interactively or with explicit options"""
-    values = (name, kind, mode, base_url, credentials_path, proxy, default_args)
+    values = (name, kind, mode, base_url, model, credentials_path, proxy, default_args, agent_purge)
     try:
         if not any(value is not None for value in values) and not secret_stdin:
             with transaction() as config:
@@ -110,7 +113,7 @@ def add_command(
                 raise ValueError("Non-interactive add requires --name and --type")
             secret = _secret_from_stdin() if secret_stdin else ""
             record = create_profile_data(name, kind, mode or "api", base_url, secret,
-                                         credentials_path, proxy, default_args)
+                                         credentials_path, proxy, default_args, model=model, agent_purge=agent_purge)
             with transaction() as config:
                 if record["name"] in config.get("profiles", {}):
                     raise ValueError(f"Profile '{record['name']}' already exists")
@@ -127,6 +130,7 @@ def edit_command(
     name: Optional[str] = typer.Option(None, "--name", help="New profile name"),
     mode: Optional[str] = typer.Option(None, "--mode"),
     base_url: Optional[str] = typer.Option(None, "--base-url"),
+    model: Optional[str] = typer.Option(None, "--model", help="Model for Kimi, Qwen or GLM API profiles"),
     credentials_path: Optional[str] = typer.Option(None, "--credentials-path"),
     proxy: Optional[str] = typer.Option(None, "--proxy"),
     clear_proxy: bool = typer.Option(False, "--clear-proxy"),
@@ -134,10 +138,11 @@ def edit_command(
     clear_default_args: bool = typer.Option(False, "--clear-default-args"),
     secret_stdin: bool = typer.Option(False, "--secret-stdin"),
     clear_secret: bool = typer.Option(False, "--clear-secret"),
+    agent_purge: Optional[bool] = typer.Option(None, "--agent-purge/--no-agent-purge", help="Save the agent-purge launch preference"),
 ):
     """Edit a profile without exposing secrets in command arguments"""
     supplied = any(value is not None for value in
-                   (name, mode, base_url, credentials_path, proxy, default_args))
+                   (name, mode, base_url, model, credentials_path, proxy, default_args, agent_purge))
     supplied = supplied or any((clear_proxy, clear_default_args, secret_stdin, clear_secret))
     if not supplied:
         raise typer.BadParameter("Provide at least one edit option")
@@ -147,7 +152,7 @@ def edit_command(
         raise typer.BadParameter("--clear-proxy and --proxy cannot be combined")
     if clear_default_args and default_args is not None:
         raise typer.BadParameter("--clear-default-args and --default-args cannot be combined")
-    changes = dict(name=name, mode=mode, base_url=base_url, credentials_path=credentials_path,
+    changes = dict(name=name, mode=mode, base_url=base_url, model=model, agent_purge=agent_purge, credentials_path=credentials_path,
                    proxy=proxy, clear_proxy=clear_proxy, default_args=default_args,
                    clear_default_args=clear_default_args, clear_secret=clear_secret)
     try:
@@ -248,6 +253,7 @@ def run_command(
         "--no-default-args",
         help="Skip the profile's default_args for this run only",
     ),
+    agent_purge: Optional[bool] = typer.Option(None, "--agent-purge/--no-agent-purge", help="Override the profile's agent-purge preference for this run"),
     profile: str = typer.Argument(..., help="Profile name to launch"),
 ):
     """Launch a profile with optional arguments
@@ -264,7 +270,29 @@ def run_command(
         typer.echo(f"Unknown profile: '{profile}'", err=True)
         typer.echo("Run 'claudec list' to see available profiles.")
         raise typer.Exit(1)
-    launch(profiles[profile], ctx.args, use_default_args=not no_default_args)
+    launch(profiles[profile], ctx.args, use_default_args=not no_default_args, use_agent_purge=agent_purge)
+
+
+class AgentPurgeCommand(TyperCommand):
+    def parse_args(self, ctx, args):
+        # Upstream owns option parsing, including the host argument separator.
+        ctx.args = args
+        return args
+
+
+@app.command(name="agent-purge", cls=AgentPurgeCommand, add_help_option=False)
+def agent_purge_command(ctx: typer.Context):
+    """Forward commands and options to the installed agent-purge tool"""
+    from .agent_purge import command_argv
+
+    try:
+        result = subprocess.run(command_argv() + ctx.args)
+    except (OSError, ValueError) as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(1) from None
+    except KeyboardInterrupt:
+        raise typer.Exit(130) from None
+    raise typer.Exit(result.returncode)
 
 
 desktop_app = typer.Typer(
@@ -395,12 +423,11 @@ def _verify_grok(command, env, version):
 
 def _selected_providers(tools=None, exclude=None):
     selected = []
-    for kind in tools or [provider.id for provider in PROVIDERS]:
-        provider = get_provider(kind)
-        if provider not in selected:
-            selected.append(provider)
     excluded = {get_provider(kind).id for kind in exclude or []}
-    selected = [provider for provider in selected if provider.id not in excluded]
+    for kind in tools or [provider.id for provider in PROVIDERS]:
+        provider = get_cli_provider(kind)
+        if kind not in excluded and provider.id not in excluded and provider not in selected:
+            selected.append(provider)
     if not selected:
         raise ValueError("No CLI tools selected")
     return selected

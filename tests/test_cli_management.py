@@ -147,5 +147,8 @@ def test_doctor_optional_version_check_uses_real_command_adapter(tmp_path, monke
     monkeypatch.setattr(upgrades, 'find_npm_installation', lambda kind: None)
     monkeypatch.setattr(upgrades, 'validate_native_package', lambda kind: None)
     report = diagnostics.collect(versions=True)
-    assert report['ok'] and len(report['tools']) == 4
+    assert report['ok']
+    assert {tool['id'] for tool in report['tools']} == {
+        'claude', 'grok', 'codex', 'antigravity', 'deepseek', 'kimi', 'qwen', 'glm',
+    }
     assert all(tool['version'].endswith('1.2.3') for tool in report['tools'])

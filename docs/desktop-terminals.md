@@ -7,8 +7,8 @@ profiles are separate from the Grok Bot desktop application.
 ## Configuration
 
 - `~/.claudec/config.yaml`: shared profile records (name, tool, authentication,
-  endpoint, proxy, default argument list). Save publishes a complete YAML file
-  atomically. Unrelated profiles and extension fields are preserved.
+  endpoint, model, proxy, default arguments, and agent-purge preference). Saving
+  publishes the YAML file atomically and preserves unrelated profile fields.
 - `~/.claudec/desktop.yaml`: last project directory/profile, up to 20 recent
   directories and 50 favorites under `terminals`. Existing common/app/safety
   settings and terminal extension fields are kept. Removing a favorite only
@@ -26,6 +26,10 @@ requires new credentials. The page receives only a `has_secret` flag.
 Antigravity CLI offers API mode only. Saving its profile explicitly enables
 `modelProvider=gemini` in `~/.gemini/antigravity-cli/settings.json`, preserves
 other JSON settings, and never reads or changes operating-system keyring entries.
+DeepSeek Harness, Kimi Code and Qwen Code offer API and login profiles. GLM uses
+its Coding Plan API key with Claude Code. Each of these API profiles gets its
+own client data directory. Use the model field for Kimi, Qwen and GLM to select
+a different model within the configured endpoint.
 
 ## History and project shortcuts
 
@@ -57,9 +61,8 @@ broken files with a notice. The list shows up to 200 recent sessions from the
 newest 5,000 candidate files; it indicates when this limit is reached. Removed
 project directories remain visible with launch actions disabled. Native file
 formats may change between CLI versions; unsupported records are not guessed.
-Antigravity CLI currently supports new sessions and argument forwarding only;
-its history view reports the capability as unavailable instead of scanning
-private storage or displaying an empty zero-history result.
+Antigravity, DeepSeek, Kimi, Qwen and GLM offer new sessions and argument
+forwarding. Their history view reports that local history is unavailable.
 
 Resume uses the provider's documented command:
 
@@ -89,6 +92,11 @@ strict mode. A settings change during a check cancels that attempt. The worker
 runs the CLI with an argument list and an explicit environment; it never
 evaluates profile arguments as shell source. An ordinary terminal skips profile
 preparation and provider checks.
+
+For a profile with **使用 agent-purge** enabled, the worker runs the installed
+persona tool with the selected client and its prepared arguments. The same
+setting applies to a supported resumed session. Executable-bound CLI TUN or
+Claude router protection requires launching the client directly from that profile.
 
 Windows launches PowerShell with a credential-free encoded bootstrap and a
 console-attached packaged worker. Known npm shims resolve to their package's

@@ -17,9 +17,13 @@ def config_dir() -> Path:
 
 def codex_api_home(name: str, home=None) -> Path:
     """Keep API credentials and sessions separate from every login profile."""
+    return profile_api_home("codex", name, home)
+
+
+def profile_api_home(kind: str, name: str, home=None) -> Path:
     root = config_dir() if home is None else Path(home) / ".claudec"
     identity = hashlib.sha256(name.encode("utf-8")).hexdigest()[:24]
-    return root / "codex-api" / identity
+    return root / f"{kind}-api" / identity
 
 
 _LOCKS = {}
