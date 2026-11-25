@@ -118,10 +118,9 @@ def test_deepseek_npm_shim_uses_its_actual_dsh_bin_key(tmp_path, monkeypatch):
     assert terminal_host.resolve_cli_argv('deepseek') == [str(node), str(entry)]
 
 
-def test_glm_and_zcode_select_the_same_cli_upgrade():
-    assert [p.id for p in cli._selected_providers(['glm'])] == ['zcode']
-    assert [p.id for p in cli._selected_providers(['zcode', 'glm', 'qwen', 'claude'])] == [
+def test_zcode_is_a_cli_upgrade_target():
+    assert [p.id for p in cli._selected_providers(['zcode', 'qwen', 'claude', 'zcode'])] == [
         'zcode', 'qwen', 'claude',
     ]
     assert sum(p.id == 'zcode' for p in cli._selected_providers()) == 1
-    assert 'zcode' not in {p.id for p in cli._selected_providers(exclude=['glm'])}
+    assert 'zcode' not in {p.id for p in cli._selected_providers(exclude=['zcode'])}

@@ -299,7 +299,8 @@ claudec upgrade zcode
 ```
 
 Use Node.js 24.9 or newer when installing all the npm-backed CLIs, including
-DeepSeek Harness. `claudec upgrade glm` is an alias for `claudec upgrade zcode`.
+DeepSeek Harness.
+
 The default upgrade also includes ZCode CLI. For a first installation or a new
 release, claudec builds the standalone executable from the official stable source
 using Git, Node.js, and npm. It checks the executable before installing it to `~/.local/bin`.

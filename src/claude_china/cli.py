@@ -238,7 +238,7 @@ def upgrade_command(
 ):
     """Upgrade all supported CLIs, or only the selected tools.
 
-    Use zcode to update ZCode CLI. The glm upgrade name is an alias for zcode.
+    Use zcode to update ZCode CLI.
     """
     try:
         upgrade(tools=tools, exclude=exclude)

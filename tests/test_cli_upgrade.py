@@ -3,6 +3,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
+from typer.testing import CliRunner
 
 from src.claude_china import cli
 from src.claude_china.cli import UPGRADE_PACKAGES
@@ -255,12 +256,24 @@ def test_zcode_upgrade_uses_its_own_installer(monkeypatch, capsys):
     monkeypatch.setattr(cli, 'upgrade_zcode', zcode)
 
     with pytest.raises(SystemExit) as exc:
-        cli.upgrade(tools=['glm', 'zcode'])
+        cli.upgrade(tools=['zcode'])
 
     assert exc.value.code == 0
     zcode.assert_called_once()
     npm.assert_not_called()
     assert 'ZCode CLI: 0.18.0 (v4.0.0)' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('arguments', [['glm'], ['--exclude', 'glm']])
+def test_upgrade_rejects_glm_as_a_tool_name(arguments, monkeypatch):
+    install = Mock()
+    monkeypatch.setattr(cli, '_upgrade_selected', install)
+
+    result = CliRunner().invoke(cli.app, ['upgrade', *arguments])
+
+    assert result.exit_code == 2
+    assert "Unknown upgrade tool 'glm'" in result.output
+    install.assert_not_called()
 
 
 def test_upgrade_rejects_unknown_or_empty_selection():

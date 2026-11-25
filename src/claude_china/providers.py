@@ -164,6 +164,7 @@ ZCODE_CLI = ProviderSpec(
 UPGRADE_PROVIDERS = tuple(provider for provider in PROVIDERS if provider.npm_package or provider.native_upgrade) + (
     ZCODE_CLI,
 )
+_UPGRADE_BY_ID = {provider.id: provider for provider in UPGRADE_PROVIDERS}
 
 
 def get_provider(kind):
@@ -183,9 +184,10 @@ def get_cli_provider(kind):
 
 
 def get_upgrade_provider(kind):
-    if kind in ("glm", ZCODE_CLI.id):
-        return ZCODE_CLI
-    return get_cli_provider(kind)
+    try:
+        return _UPGRADE_BY_ID[kind]
+    except KeyError:
+        raise ValueError(f"Unknown upgrade tool '{kind}'") from None
 
 
 def safety_app_id(kind):
