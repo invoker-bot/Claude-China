@@ -24,15 +24,10 @@ def command_argv():
     return resolve_executable_argv(command, "agent-purge", "agent-purge")
 
 
-def launch_enabled(profile, override=None):
-    return bool(profile.agent_purge if override is None else override)
-
-
 def check_launch(provider, settings, data):
     from .desktop import cli_guard
 
     if not provider.agent_purge_harness:
         raise ValueError(f"{provider.display} does not support agent-purge profile launches")
     if cli_guard.enabled(data) or (settings.get('router_mode') and provider.command == 'claude'):
-        raise ValueError("agent-purge cannot use the registered CLI network protection. "
-                         "Run with --no-agent-purge or turn it off for this profile in Desktop.")
+        raise ValueError("Turn off agent-purge in this profile before launching with registered CLI network protection.")

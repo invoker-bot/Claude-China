@@ -78,7 +78,7 @@ def test_configure_preserves_unrelated_settings_and_rejects_invalid_json(tmp_pat
 
 def test_interactive_add_configures_antigravity_without_login_prompt(tmp_path, monkeypatch):
     monkeypatch.setattr(antigravity.Path, 'home', lambda: tmp_path)
-    inputs = iter(['google', 'antigravity', '', 'api-secret', '', '--model flash'])
+    inputs = iter(['google', 'antigravity', '', 'api-secret', '', '--model flash', ''])
     monkeypatch.setattr('builtins.input', lambda prompt='': next(inputs))
     data = add_profile({'profiles': {}})
     record = data['profiles']['google']

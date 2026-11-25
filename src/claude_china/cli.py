@@ -253,7 +253,6 @@ def run_command(
         "--no-default-args",
         help="Skip the profile's default_args for this run only",
     ),
-    agent_purge: Optional[bool] = typer.Option(None, "--agent-purge/--no-agent-purge", help="Override the profile's agent-purge preference for this run"),
     profile: str = typer.Argument(..., help="Profile name to launch"),
 ):
     """Launch a profile with optional arguments
@@ -270,7 +269,7 @@ def run_command(
         typer.echo(f"Unknown profile: '{profile}'", err=True)
         typer.echo("Run 'claudec list' to see available profiles.")
         raise typer.Exit(1)
-    launch(profiles[profile], ctx.args, use_default_args=not no_default_args, use_agent_purge=agent_purge)
+    launch(profiles[profile], ctx.args, use_default_args=not no_default_args)
 
 
 class AgentPurgeCommand(TyperCommand):

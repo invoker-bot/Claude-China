@@ -260,10 +260,10 @@ def find_command(ptype):
     return cmd_path
 
 
-def prepare_profile_command(profile, command, arguments, env, cwd=None, *, use_agent_purge=None, executable=None):
+def prepare_profile_command(profile, command, arguments, env, cwd=None, *, executable=None):
     """Share authentication and launch options between CLI and Desktop."""
     wrapper = []
-    if agent_purge.launch_enabled(profile, use_agent_purge):
+    if profile.agent_purge:
         provider = get_provider(profile.type)
         if not provider.agent_purge_harness:
             raise ValueError(f"{provider.display} does not support agent-purge profile launches")
@@ -291,7 +291,7 @@ def prepare_profile_command(profile, command, arguments, env, cwd=None, *, use_a
     return (wrapper or list(command)) + arguments
 
 
-def launch(profile_dict, extra_args, use_default_args=True, *, use_agent_purge=None):
+def launch(profile_dict, extra_args, use_default_args=True):
     # Convert dict to dataclass
     profile = profile_from_dict(profile_dict)
     ptype = profile.type
@@ -315,7 +315,7 @@ def launch(profile_dict, extra_args, use_default_args=True, *, use_agent_purge=N
     from .desktop import config as desktop_config
     data = desktop_config.load_desktop_config()
     settings = desktop_config.get_safety_settings(data)
-    purge_enabled = agent_purge.launch_enabled(profile, use_agent_purge)
+    purge_enabled = profile.agent_purge
     if purge_enabled:
         try:
             agent_purge.check_launch(provider, settings, data)
@@ -405,7 +405,7 @@ def launch(profile_dict, extra_args, use_default_args=True, *, use_agent_purge=N
                     sys.exit(1)
             try:
                 full_cmd = prepare_profile_command(profile, full_cmd[:len(command)], final_args, env,
-                                                   use_agent_purge=purge_enabled, executable=cmd_path)
+                                                   executable=cmd_path)
                 if (codex_api or purge_enabled) and desktop_config.launch_settings_changed(data, desktop_config.load_desktop_config()):
                     raise ValueError('检测期间启动设置发生变化，请重试。')
                 result = subprocess.run(full_cmd, env=env)
@@ -435,8 +435,7 @@ def launch(profile_dict, extra_args, use_default_args=True, *, use_agent_purge=N
         # Pass the complete environment so removed profile variables do not
         # leak back in from the launcher process.
         try:
-            full_cmd = prepare_profile_command(profile, [cmd_path], final_args, env,
-                                               use_agent_purge=purge_enabled, executable=cmd_path)
+            full_cmd = prepare_profile_command(profile, [cmd_path], final_args, env, executable=cmd_path)
             if ((purge_enabled or (ptype == "codex" and isinstance(profile, ApiProfile)))
                     and desktop_config.launch_settings_changed(data, desktop_config.load_desktop_config())):
                 raise ValueError('检测期间启动设置发生变化，请重试。')

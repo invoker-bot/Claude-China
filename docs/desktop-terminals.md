@@ -93,10 +93,11 @@ runs the CLI with an argument list and an explicit environment; it never
 evaluates profile arguments as shell source. An ordinary terminal skips profile
 preparation and provider checks.
 
-For a profile with **使用 agent-purge** enabled, the worker runs the installed
-persona tool with the selected client and its prepared arguments. The same
-setting applies to a supported resumed session. Executable-bound CLI TUN or
-Claude router protection requires launching the client directly from that profile.
+The saved **使用 agent-purge** setting controls launches of that profile from
+Desktop and `claudec run`, including supported resumed sessions. Enable it to
+run the installed persona tool with the selected client and its prepared
+arguments. For executable-bound CLI TUN or Claude router protection, turn off
+the setting in the profile before launching.
 
 Windows launches PowerShell with a credential-free encoded bootstrap and a
 console-attached packaged worker. Known npm shims resolve to their package's

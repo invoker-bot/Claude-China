@@ -69,6 +69,7 @@ def add_profile(config):
     if ptype not in VALID_TYPES:
         print(f"Error: type must be one of {VALID_TYPES}.")
         sys.exit(1)
+    provider = get_provider(ptype)
 
     profile_data = {
         "name": name,
@@ -77,7 +78,7 @@ def add_profile(config):
 
     # Provider capabilities determine which modes the prompt offers.
     if ptype in VALID_TYPES:
-        modes = get_provider(ptype).auth_modes
+        modes = provider.auth_modes
         if len(modes) == 1:
             mode = modes[0]
         else:
@@ -96,10 +97,10 @@ def add_profile(config):
             official = OFFICIAL_BASE_URLS[ptype]
             base_url = input(f"Base URL [{official or 'CLI default'}]: ").strip() or official
             profile_data["base_url"] = base_url
-            secret_field = get_provider(ptype).secret_field
+            secret_field = provider.secret_field
             prompt = "Auth token: " if secret_field == "token" else "API key: "
             profile_data[secret_field] = _secret_input(prompt).strip()
-            default_model = get_provider(ptype).default_model
+            default_model = provider.default_model
             if default_model:
                 model = input(f"Model [{default_model}]: ").strip()
                 if model:
@@ -118,9 +119,14 @@ def add_profile(config):
     if default_args:
         profile_data["default_args"] = default_args
 
+    if provider.agent_purge_harness:
+        enable_purge = input("Use agent-purge for this profile? [y/N]: ").strip().lower()
+        if enable_purge in ("y", "yes"):
+            profile_data["agent_purge"] = True
+
     profile_from_dict(profile_data)
     config.setdefault("profiles", {})[name] = profile_data
-    if get_provider(ptype).settings_provider:
+    if provider.settings_provider:
         from .antigravity import configure_gemini_api
         configure_gemini_api()
     return config

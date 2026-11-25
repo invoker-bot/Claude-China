@@ -39,6 +39,7 @@ class TestFullWorkflowApiProfile:
                     "sk-ant-test-token",
                     "",   # proxy
                     "",   # default_args
+                    "",   # agent-purge
                 ]
 
                 with patch("builtins.input", side_effect=inputs):
@@ -59,6 +60,7 @@ class TestFullWorkflowApiProfile:
                 assert isinstance(profile, ApiProfile)
                 assert profile.name == "my-claude-api"
                 assert profile.type == "claude"
+                assert not profile.agent_purge
 
                 env = prepare_environment(profile)
                 assert env["ANTHROPIC_BASE_URL"] == "https://api.anthropic.com"
@@ -87,6 +89,7 @@ class TestFullWorkflowApiProfile:
                     "sk-ant-test-token",
                     "",  # proxy
                     "",  # default_args
+                    "",  # agent-purge
                 ]
 
                 with patch("builtins.input", side_effect=inputs):
@@ -117,6 +120,7 @@ class TestFullWorkflowLoginProfile:
                     "~/.claude-profiles/account-a",
                     "http://127.0.0.1:7890",
                     "",   # default_args
+                    "y",  # agent-purge
                 ]
 
                 with patch("builtins.input", side_effect=inputs):
@@ -132,6 +136,7 @@ class TestFullWorkflowLoginProfile:
                 assert profile_dict["mode"] == "login"
                 assert profile_dict["credentials_path"] == "~/.claude-profiles/account-a"
                 assert profile_dict["proxy"] == "http://127.0.0.1:7890"
+                assert profile_dict["agent_purge"] is True
 
                 profile = profile_from_dict(profile_dict)
                 assert isinstance(profile, LoginProfile)
@@ -217,6 +222,7 @@ class TestCodexProfiles:
                     "sk-test-key",
                     "",   # proxy
                     "",   # default_args
+                    "",   # agent-purge
                 ]
 
                 with patch("builtins.input", side_effect=inputs):
@@ -252,6 +258,7 @@ class TestCodexProfiles:
                     "sk-test-key",
                     "",  # proxy
                     "",  # default_args
+                    "",  # agent-purge
                 ]
 
                 with patch("builtins.input", side_effect=inputs):
@@ -278,6 +285,7 @@ class TestCodexProfiles:
                     "sk-ant-test",
                     "",                                  # proxy
                     "--model claude-opus-4-5 -p hi",     # default_args
+                    "",                                  # agent-purge
                 ]
 
                 with patch("builtins.input", side_effect=inputs):
@@ -303,6 +311,7 @@ class TestCodexProfiles:
                     "~/.codex-profiles/account-a",
                     "",   # proxy
                     "",   # default_args
+                    "",   # agent-purge
                 ]
 
                 with patch("builtins.input", side_effect=inputs):
@@ -343,6 +352,7 @@ class TestGrokProfiles:
                     "xai-test-key",
                     "",  # proxy
                     "",  # default_args
+                    "",  # agent-purge
                 ]
 
                 with patch("builtins.input", side_effect=inputs):
@@ -370,6 +380,7 @@ class TestGrokProfiles:
                     "~/.grok-profiles/account-a",
                     "",  # proxy
                     "",  # default_args
+                    "",  # agent-purge
                 ]
 
                 with patch("builtins.input", side_effect=inputs):

@@ -432,18 +432,19 @@ opens its local console.
 npm install -g agent-purge
 claudec agent-purge ls
 claudec agent-purge use <persona-id>
-claudec run --agent-purge work-qwen
-claudec edit work-qwen --agent-purge
-claudec run --no-agent-purge work-qwen
 ```
 
-**使用 agent-purge** in the Desktop profile editor saves the same preference as
-`claudec edit`. The one-run flags override the stored value. The wrapper uses
-the active persona and mode from agent-purge and passes through the profile’s
-credentials, proxy, directory and CLI arguments. Profile wrapping is available
-for Claude Code, Codex, Grok, Antigravity, Kimi, Qwen and GLM. DeepSeek Harness
-profiles use the native `dsh` entry point. For a CLI launch protected by an
-executable-bound TUN or Claude router guardian, use the direct launch path.
+Each profile has its own `agent_purge` setting in `~/.claudec/config.yaml`,
+which defaults to off. Choose **使用 agent-purge** in the Desktop profile editor
+or answer `y` to `Use agent-purge for this profile?` during `claudec add`.
+For an existing profile, you can also set `agent_purge: true` in its YAML entry.
+Run `claudec run work-qwen` or launch the profile from Desktop to use its saved
+setting. The wrapper uses the active persona and mode from agent-purge and passes
+through the profile’s credentials, proxy, directory and CLI arguments. Profile
+wrapping supports Claude Code, Codex, Grok, Antigravity, Kimi, Qwen and GLM.
+DeepSeek Harness profiles use the native `dsh` entry point. For executable-bound
+CLI TUN or Claude router protection, turn off agent-purge in the profile before
+launching.
 
 ### Codex CLI API authentication
 

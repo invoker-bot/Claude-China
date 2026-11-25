@@ -17,20 +17,21 @@ def test_cli_passthrough_preserves_the_delimiter_and_child_status(monkeypatch):
     assert not run.call_args.kwargs.get('shell')
 
 
-def test_run_option_is_a_tri_state_and_can_still_be_forwarded(monkeypatch):
+def test_run_uses_saved_preference_and_preserves_native_arguments(monkeypatch):
     launch = Mock()
     record = {'name': 'work', 'type': 'claude', 'agent_purge': True}
     monkeypatch.setattr(cli, 'launch', launch)
     monkeypatch.setattr(cli, 'load_config', lambda: {'profiles': {'work': record}})
     runner = CliRunner()
-    for options, expected in [([], None), (['--agent-purge'], True), (['--no-agent-purge'], False)]:
-        run = runner.invoke(cli.app, ['run', *options, 'work', '--', '--no-agent-purge', 'arg'])
-        assert run.exit_code == 0, run.output
-        assert launch.call_args.args == (record, ['--no-agent-purge', 'arg'])
-        assert launch.call_args.kwargs.get('use_agent_purge') is expected
+    help_result = runner.invoke(cli.app, ['run', '--help'])
+    assert help_result.exit_code == 0 and 'agent-purge' not in help_result.output
+
+    run = runner.invoke(cli.app, ['run', 'work', '--', '--no-agent-purge', 'arg'])
+    assert run.exit_code == 0, run.output
+    launch.assert_called_once_with(record, ['--no-agent-purge', 'arg'], use_default_args=True)
 
 
-def test_profile_uses_agent_purge_only_when_requested_and_keeps_managed_env(monkeypatch):
+def test_agent_purge_launch_keeps_the_selected_profiles_environment(monkeypatch):
     monkeypatch.setattr(agent_purge, 'command_argv', lambda: ['agent-purge'])
     monkeypatch.setattr(launcher, 'find_command', lambda kind: '/managed/claude')
     profile = models.profile_from_dict({'name': 'work', 'type': 'claude', 'agent_purge': True})
@@ -39,8 +40,10 @@ def test_profile_uses_agent_purge_only_when_requested_and_keeps_managed_env(monk
     command = launcher.prepare_profile_command(profile, ['/managed/claude'], arguments, env)
     assert command == ['agent-purge', 'claude', '--'] + arguments
     assert env == {'ANTHROPIC_AUTH_TOKEN': 'fake-key', 'AGENT_PURGE_REAL_BIN': '/managed/claude'}
-    command = launcher.prepare_profile_command(profile, ['/managed/claude'], arguments, {}, use_agent_purge=False)
-    assert command == ['/managed/claude'] + arguments
+    for disabled in [{}, {'agent_purge': False}]:
+        direct = models.profile_from_dict({'name': 'personal', 'type': 'claude', **disabled})
+        command = launcher.prepare_profile_command(direct, ['/managed/claude'], arguments, {})
+        assert command == ['/managed/claude'] + arguments
 
 
 def test_missing_agent_purge_reports_installation_instead_of_launching_directly(monkeypatch):
