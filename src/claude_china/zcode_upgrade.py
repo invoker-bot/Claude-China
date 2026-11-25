@@ -43,6 +43,10 @@ def _destination(env):
     return directory.resolve() / executable
 
 
+def zcode_is_installed(env):
+    return _destination(env).is_file()
+
+
 def _run(argv, env, cwd=None, capture=False):
     return subprocess.run(argv, cwd=cwd, env=env, check=True, timeout=30 if capture else 1200,
                           capture_output=capture, text=capture, encoding="utf-8" if capture else None)

@@ -270,7 +270,7 @@ claudec edit <profile> --proxy ...   Edit a profile without losing its saved key
 claudec show <profile>               Show profile details with masked credentials
 claudec doctor [profile]             Validate local configuration and CLI detection
 claudec remove <profile>             Remove a profile
-claudec upgrade                      Upgrade every supported CLI
+claudec upgrade                      Upgrade installed CLI tools
 claudec --version                    Show the installed version
 claudec --help                       Show command help
 ```
@@ -286,8 +286,11 @@ The supported AI CLIs are:
 - Qwen Code: `@qwen-code/qwen-code` (`qwen`)
 - GLM Coding Plan: Claude Code with a BigModel or Z.ai API key
 
-`claudec upgrade` updates every supported CLI by default. Select tools positionally,
-or repeat `--exclude` to keep specific CLIs uninstalled or unchanged:
+`claudec upgrade` updates detected installations by default. For npm tools, it
+uses the active global npm package when its command matches the one claudec
+resolves. Antigravity uses its detected CLI, and ZCode uses the configured
+installation directory. Specify tool names to install them for the first time
+or to upgrade only those tools. Repeat `--exclude` to skip specific tools.
 
 ```bash
 claudec upgrade
@@ -301,9 +304,9 @@ claudec upgrade zcode
 Use Node.js 24.9 or newer when installing all the npm-backed CLIs, including
 DeepSeek Harness.
 
-The default upgrade also includes ZCode CLI. For a first installation or a new
-release, claudec builds the standalone executable from the official stable source
-using Git, Node.js, and npm. It checks the executable before installing it to `~/.local/bin`.
+For a first ZCode installation or a new release, claudec builds the standalone
+executable from the official stable source using Git, Node.js, and npm. It
+checks the executable before installing it to `~/.local/bin`.
 Use `ZCODE_DIST_BIN_DIR` to choose a different destination and make sure the
 directory is on `PATH` to run the `zcode` command. [Official ZCode releases](https://github.com/zai-org/ZCode/releases)
 

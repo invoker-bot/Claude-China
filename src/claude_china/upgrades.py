@@ -20,10 +20,7 @@ class NpmInstallation:
     version: str
 
 
-def find_npm_installation(kind) -> Optional[NpmInstallation]:
-    provider = get_cli_provider(kind)
-    if not provider.npm_package:
-        return None
+def npm_global_prefix() -> Optional[Path]:
     npm = shutil.which("npm.cmd" if sys.platform == "win32" else "npm")
     if not npm:
         return None
@@ -31,8 +28,20 @@ def find_npm_installation(kind) -> Optional[NpmInstallation]:
         result = subprocess.run([npm, "prefix", "-g"], capture_output=True, text=True,
                                 encoding="utf-8", errors="replace", timeout=10)
         prefix = result.stdout.strip()
-        if result.returncode or not prefix:
-            return None
+        return Path(prefix) if prefix and not result.returncode else None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def find_npm_installation(kind, *, prefix=None) -> Optional[NpmInstallation]:
+    provider = get_cli_provider(kind)
+    if not provider.npm_package:
+        return None
+    if prefix is None:
+        prefix = npm_global_prefix()
+    if prefix is None:
+        return None
+    try:
         if sys.platform == "win32":
             command = Path(prefix) / (provider.command + ".cmd")
             modules = Path(prefix) / "node_modules"
@@ -43,12 +52,26 @@ def find_npm_installation(kind) -> Optional[NpmInstallation]:
         if not command.is_file():
             return None
         metadata = json.loads((package_root / "package.json").read_text(encoding="utf-8"))
-        if (metadata.get("name") != provider.npm_package
+        if (not isinstance(metadata, dict) or metadata.get("name") != provider.npm_package
                 or not isinstance(metadata.get("version"), str)):
             return None
         return NpmInstallation(kind, str(command), str(package_root), metadata["version"])
-    except (OSError, subprocess.SubprocessError, ValueError, TypeError):
+    except (OSError, ValueError, TypeError):
         return None
+
+
+def _same_command(first, second):
+    return os.path.normcase(os.path.realpath(first)) == os.path.normcase(os.path.realpath(second))
+
+
+def has_active_npm_installation(kind, prefix):
+    if prefix is None:
+        return False
+    installation = find_npm_installation(kind, prefix=prefix)
+    if installation is None:
+        return False
+    command = find_command(kind)
+    return bool(command and _same_command(command, installation.command))
 
 
 def version_from_output(output):
@@ -97,8 +120,7 @@ def check_npm_installation(kind, command, output, required=True):
         if required:
             raise RuntimeError(f"Cannot find {provider.display} in the active npm prefix after upgrading.")
         return None
-    if command and os.path.normcase(os.path.realpath(command)) != os.path.normcase(
-            os.path.realpath(installation.command)):
+    if command and not _same_command(command, installation.command):
         raise RuntimeError(
             f"{provider.display} is shadowed by another installation at '{command}'; "
             f"expected '{installation.command}'."

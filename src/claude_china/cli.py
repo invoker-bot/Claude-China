@@ -11,10 +11,10 @@ from .profiles import (
     list_profiles, add_profile, remove_profile, show_profile,
     create_profile_data, update_profile_data,
 )
-from .launcher import launch
+from .launcher import find_command, launch
 from .grok import find_npm_installation, home_binary, check_version as check_grok_version
 from .providers import PROVIDERS, UPGRADE_PROVIDERS, ZCODE_CLI, get_provider, get_upgrade_provider
-from .zcode_upgrade import upgrade_zcode
+from .zcode_upgrade import upgrade_zcode, zcode_is_installed
 from . import __version__
 
 app = typer.Typer(
@@ -233,10 +233,10 @@ def network_mode_command(mode: str = typer.Argument(..., help="router or default
 
 @app.command(name="upgrade")
 def upgrade_command(
-    tools: Optional[List[str]] = typer.Argument(None, help="Tools to upgrade; default is every supported CLI"),
+    tools: Optional[List[str]] = typer.Argument(None, help="Names of tools to install or upgrade"),
     exclude: Optional[List[str]] = typer.Option(None, "--exclude", help="Exclude a CLI from this upgrade; repeatable"),
 ):
-    """Upgrade all supported CLIs, or only the selected tools.
+    """Upgrade installed CLIs. Specify tools to install or upgrade them.
 
     Use zcode to update ZCode CLI.
     """
@@ -431,9 +431,26 @@ def _selected_providers(tools=None, exclude=None):
     for provider in candidates:
         if provider.id not in excluded and provider not in selected:
             selected.append(provider)
-    if not selected:
+    if tools and not selected:
         raise ValueError("No CLI tools selected")
     return selected
+
+
+def _installed_upgrade_providers(candidates, env):
+    from .upgrades import has_active_npm_installation, npm_global_prefix
+
+    prefix = npm_global_prefix() if any(provider.npm_package for provider in candidates) else None
+    installed = []
+    for provider in candidates:
+        if provider.npm_package:
+            present = has_active_npm_installation(provider.id, prefix)
+        elif provider.id == ZCODE_CLI.id:
+            present = zcode_is_installed(env)
+        else:
+            present = find_command(provider.id) is not None
+        if present:
+            installed.append(provider)
+    return installed
 
 
 def _verify_cli(kind, env):
@@ -515,10 +532,15 @@ def _upgrade_grok(env):
 
 def upgrade(tools=None, exclude=None):
     selected = _selected_providers(tools, exclude)
-    typer.echo("Upgrading " + ", ".join(provider.id for provider in selected) + "...")
     env = os.environ.copy()
     env.pop("GROK_HOME", None)
     env.pop("AGY_CLI_DISABLE_AUTO_UPDATE", None)
+    if not tools:
+        selected = _installed_upgrade_providers(selected, env)
+        if not selected:
+            typer.echo("No installed CLI tools to upgrade.")
+            sys.exit(0)
+    typer.echo("Upgrading " + ", ".join(provider.id for provider in selected) + "...")
     try:
         _upgrade_selected(selected, env)
     except RuntimeError as exc:
