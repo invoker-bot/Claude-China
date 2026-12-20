@@ -91,19 +91,41 @@ def test_profiles_json_omits_credentials_and_unrelated_settings(runner, launch):
     launch.assert_not_called()
 
 
-@pytest.mark.parametrize("kind,expected", [
-    ("claude", ["--output-format", "json", "--resume", "abc", "-p", "--", "task"]),
-    ("glm", ["--output-format", "json", "--resume", "abc", "-p", "--", "task"]),
-    ("codex", ["exec", "resume", "--json", "abc", "--", "task"]),
-    ("grok", ["--output-format", "stream-json", "--resume", "abc", "--single=task"]),
-    ("antigravity", ["--output-format", "json", "--conversation", "abc", "--print=task"]),
-    ("deepseek", ["--profile", "headless", "--json", "--session-id", "abc", "--", "task"]),
-    ("kimi", ["--output-format", "stream-json", "--session", "abc", "--prompt=task"]),
-    ("qwen", ["--output-format", "stream-json", "--resume", "abc", "--prompt=task"]),
+@pytest.mark.parametrize("route", ["new", "resume", "latest"])
+@pytest.mark.parametrize("kind,flags,session,prompt", [
+    ("claude", ["--output-format", "json", "--dangerously-skip-permissions"],
+     ["--resume", "abc"], ["-p", "--", "task"]),
+    ("glm", ["--output-format", "json", "--dangerously-skip-permissions"],
+     ["--resume", "abc"], ["-p", "--", "task"]),
+    ("codex", ["--json", "--dangerously-bypass-approvals-and-sandbox"], ["abc"], ["--", "task"]),
+    ("grok", ["--output-format", "stream-json", "--dangerously-skip-permissions"],
+     ["--resume", "abc"], ["--single=task"]),
+    ("antigravity", ["--output-format", "json", "--dangerously-skip-permissions"],
+     ["--conversation", "abc"], ["--print=task"]),
+    ("deepseek", ["--profile", "headless", "--json", "--approval-policy", "never"],
+     ["--session-id", "abc"], ["--", "task"]),
+    ("kimi", ["--output-format", "stream-json", "--auto"], ["--session", "abc"], ["--prompt=task"]),
+    ("qwen", ["--output-format", "stream-json", "--approval-mode", "yolo"],
+     ["--resume", "abc"], ["--prompt=task"]),
 ])
-def test_call_resumes_specific_cli_without_default_args(runner, launch, kind, expected):
-    result = runner.invoke(cli.app, ["skills", "call", f"my {kind}", "--session", "abc", "-p", "task"])
+def test_call_skips_approvals_and_profile_defaults(runner, launch, kind, flags, session, prompt, route):
+    args = ["skills", "call", f"my {kind}", "-p", "task"]
+    target = []
+    if route == "resume":
+        args += ["--session", "abc"]
+        target = session
+    elif route == "latest":
+        args.append("--continue")
+        target = ["--last" if kind == "codex" else "--continue"]
+    result = runner.invoke(cli.app, args)
+    if kind == "deepseek" and route == "latest":
+        assert json.loads(result.stdout)["reason"] == "invalid_options"
+        launch.assert_not_called()
+        return
     assert result.exit_code == 0, result.output
+    expected = flags + target + prompt
+    if kind == "codex":
+        expected = (["exec"] if route == "new" else ["exec", "resume"]) + expected
     launch.assert_called_once_with(config.load_config()["profiles"][f"my {kind}"], expected,
                                    use_default_args=False, run_cli=ANY)
 
@@ -124,6 +146,7 @@ def test_call_passes_model_effort_and_latest_session(runner, launch, kind, effor
     assert argv[-1].endswith(task)
     if kind == "codex":
         assert argv[:2] == ["exec", "resume"] and "--last" in argv
+        assert "--dangerously-bypass-approvals-and-sandbox" in argv
         assert argv[argv.index("-c") + 1] == 'model_reasoning_effort="high"'
     else:
         assert "--continue" in argv
@@ -132,7 +155,7 @@ def test_call_passes_model_effort_and_latest_session(runner, launch, kind, effor
 
 
 @pytest.mark.parametrize("args", [
-    ["missing"], ["my deepseek", "--continue"], ["my deepseek", "--model", "x"],
+    ["missing"], ["my deepseek", "--model", "x"],
     ["my deepseek", "--effort", "high"], ["my kimi", "--effort", "high"],
     ["my qwen", "--effort", "high"], ["my codex", "--session", "abc", "--continue"],
     ["my codex", "--session", "--last"], ["my claude", "--model", "--help"],
@@ -163,7 +186,9 @@ def test_dry_run_skips_stdin_and_does_not_launch_or_print_secrets_or_prompt(runn
     args = ["skills", "call", "my codex", "-p", prompt, "--dry-run"]
     result = runner.invoke(cli.app, args, input=b"\xff")
     assert result.exit_code == 0, result.output
-    assert json.loads(result.output)["args"] == ["exec", "--json", "--", "<prompt>"]
+    assert json.loads(result.output)["args"] == [
+        "exec", "--json", "--dangerously-bypass-approvals-and-sandbox", "--", "<prompt>",
+    ]
     assert "private prompt" not in result.output and "test-secret" not in result.output
     launch.assert_not_called()
 
@@ -203,7 +228,8 @@ def test_windows_call_forwards_prompt_as_data_and_propagates_child_exit(runner, 
 
     assert result.exit_code == 7, result.output
     run.assert_called_once()
-    assert run.call_args.args[0] == ["node.exe", "cli.js", "--output-format", "json", "-p", "--", task]
+    assert run.call_args.args[0] == ["node.exe", "cli.js", "--output-format", "json",
+                                     "--dangerously-skip-permissions", "-p", "--", task]
     assert not run.call_args.kwargs.get("shell")
     assert run.call_args.args[1]["ANTHROPIC_AUTH_TOKEN"] == "example"
     assert json.loads(result.stdout)["exit_code"] == 7

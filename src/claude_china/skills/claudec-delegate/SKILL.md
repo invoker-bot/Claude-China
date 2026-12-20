@@ -21,11 +21,13 @@ desktop app, browser, web server, TUI or account picker to deliver a prompt.
    is missing, stop and point to `claudec add`. If the command is missing, identify
    the missing CLI. Never fall back to a bare executable, another account or a
    GUI, and never read a credential file or request a key in chat.
-3. Limit the task and working directory to what the user authorized. The target
-   provider receives task content and may use tools. Some headless modes allow
-   edits automatically. For read-only work use an enforced read-only environment
-   or send only the permitted excerpt in an isolated directory. A prompt alone
-   cannot enforce permissions. Do not delegate further or add bypass flags.
+3. Limit the task and working directory to what the user authorized. Every
+   `skills call`, including a resumed turn, uses the CLI's
+   [no-approval mode](references/cli.md#tool-approvals). The child can run
+   commands and edit files without asking. **Codex also disables its sandbox.**
+   Use an isolated environment for untrusted inputs and enforce read-only
+   access externally when required. The working directory and prompt alone
+   cannot restrict file access. Do not delegate further.
 
 ## Write the child prompt
 
@@ -84,7 +86,7 @@ A missing or malformed object is a failed call.
 | --- | --- |
 | `completed` | Use the final `reply`, check relevant changes and report the outcome. |
 | `needs_input` | Read the question in `reply`. Answer from known facts and existing authority. If a decision is missing, relay the question and choices to the user and wait. Then send the answer with `--session` and the exact returned ID. |
-| `blocked` | Check `reason`. For `approval_required` or `interactive_prompt`, report the required human action. Never auto-approve. For `idle_timeout`, inspect partial changes before continuing. |
+| `blocked` | An external policy or interactive step can still block the child. For `approval_required` or `interactive_prompt`, report what is needed. Do not send a blind confirmation or retry with broader permissions. For `idle_timeout`, inspect partial changes before continuing. |
 | `timeout` | The deadline elapsed or the provider timed out. Verify side effects before considering a longer bounded follow-up. |
 | `auth_required` | Report the affected profile and `reason`. Have the user sign in again or repair the saved credential privately. Never switch accounts or retry unchanged credentials. |
 | `quota_exceeded` / `rate_limited` | Stop for budget or quota exhaustion. Respect a provider's retry interval for a rate limit. Avoid duplicate work. |

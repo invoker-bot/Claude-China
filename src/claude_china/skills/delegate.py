@@ -8,6 +8,19 @@ from ..models import LoginProfile, profile_from_dict
 from ..providers import get_cli_provider, get_provider
 
 
+# Per-turn flags for both new and resumed children. GLM uses Claude's adapter.
+# Codex disables its sandbox too. Kimi's --yolo can still ask, so use --auto.
+_TURN_FLAGS = {
+    "claude": ("--output-format", "json", "--dangerously-skip-permissions"),
+    "codex": ("--json", "--dangerously-bypass-approvals-and-sandbox"),
+    "grok": ("--output-format", "stream-json", "--dangerously-skip-permissions"),
+    "antigravity": ("--output-format", "json", "--dangerously-skip-permissions"),
+    "deepseek": ("--profile", "headless", "--json", "--approval-policy", "never"),
+    "kimi": ("--output-format", "stream-json", "--auto"),
+    "qwen": ("--output-format", "stream-json", "--approval-mode", "yolo"),
+}
+
+
 def configured(profile):
     if isinstance(profile, LoginProfile):
         if get_provider(profile.type).keyring_login:
@@ -37,23 +50,26 @@ def turn_args(kind, prompt, *, model=None, effort=None, session=None, latest=Fal
     for option, value in (("model", model), ("effort", effort), ("session", session)):
         if value is not None and (not value.strip() or value.startswith("-") or not value.isprintable()):
             raise ValueError(f"Invalid --{option} value.")
+    if kind not in _TURN_FLAGS:
+        raise ValueError(f"No non-interactive adapter for {kind}.")
+    options = list(_TURN_FLAGS[kind])
     if kind == "deepseek":
         if model or effort:
             raise ValueError("DeepSeek headless uses its configured model and effort. Omit --model and --effort.")
         if latest:
             raise ValueError("DeepSeek headless requires --session with the saved session ID.")
-        args = ["--profile", "headless", "--json"]
         if session:
-            args += ["--session-id", session]
-        return args + ["--", prompt]
+            options += ["--session-id", session]
+        return options + ["--", prompt]
 
-    options = ["--model", model] if model else []
+    if model:
+        options += ["--model", model]
     if kind == "codex":
         if effort:
             options += ["-c", "model_reasoning_effort=" + json.dumps(effort)]
         args = ["exec", "resume"] if session or latest else ["exec"]
         target = [session] if session else ["--last"] if latest else []
-        return args + ["--json"] + options + target + ["--", prompt]
+        return args + options + target + ["--", prompt]
 
     if effort:
         if kind in ("kimi", "qwen"):
@@ -68,10 +84,6 @@ def turn_args(kind, prompt, *, model=None, effort=None, session=None, latest=Fal
     # Bind the prompt to its option or put it after -- so even a task beginning
     # with a dash cannot become a child CLI flag.
     if kind == "claude":
-        return ["--output-format", "json"] + options + ["-p", "--", prompt]
-    if kind == "antigravity":
-        return ["--output-format", "json"] + options + ["--print=" + prompt]
-    if kind in ("grok", "kimi", "qwen"):
-        flag = "--single=" if kind == "grok" else "--prompt="
-        return ["--output-format", "stream-json"] + options + [flag + prompt]
-    raise ValueError(f"No non-interactive adapter for {kind}.")
+        return options + ["-p", "--", prompt]
+    flag = {"antigravity": "--print=", "grok": "--single="}.get(kind, "--prompt=")
+    return options + [flag + prompt]

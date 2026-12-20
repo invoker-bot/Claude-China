@@ -90,7 +90,11 @@ def skills_call(
     idle_timeout: float = typer.Option(180.0, "--idle-timeout", help="Seconds without output before stopping (0 disables)."),
     dry_run: bool = typer.Option(False, "--dry-run", help="Preview arguments with the prompt redacted."),
 ):
-    """Return one JSON object with status, final reply and child session ID."""
+    """Run a child without tool approval prompts. Codex also runs without its sandbox.
+
+    The child can edit files or run commands. Return one JSON object with status,
+    final reply and child session ID.
+    """
     import math
     from .models import profile_from_dict
     from .providers import get_cli_provider

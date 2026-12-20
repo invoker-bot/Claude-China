@@ -345,6 +345,15 @@ in the **calling agent**. The caller can be a desktop app, editor or terminal
 agent that loads skills and can run local commands. The child always runs as
 a CLI with an existing `claudec` profile. It needs no skill installation.
 
+**Every `claudec skills call` requests execution without tool approval prompts.**
+This includes new and resumed sessions. Children can run commands and change
+files without confirmation. **Codex also runs without its sandbox** and can
+access files outside the working directory with the caller's OS permissions.
+Use external isolation for untrusted tasks or read-only work. See the
+[native approval options](src/claude_china/skills/claudec-delegate/references/cli.md#tool-approvals).
+These flags apply only to delegated turns. Ordinary `claudec run` commands
+and desktop launches keep their existing settings.
+
 1. Install a CLI release that includes `claudec skills`, or run
    `python -m pip install -e .` in this checkout. Check that the caller can
    run `claudec` and the target CLI in its environment.
@@ -397,8 +406,6 @@ Reuse the same profile and working directory. Prefer an explicit
 ID when several agents share the directory. `--continue` selects the latest
 session where supported. DeepSeek needs the exact ID. The helper skips
 `default_args` and preserves profile authentication, proxy and launcher checks.
-Headless tools may edit files automatically. Enforce any required permissions
-in the caller's execution environment before sending a task.
 
 ### Handle child questions and failures
 
@@ -428,7 +435,7 @@ claudec skills call team-review -m sonnet --effort high --session 0526d050-dc9e-
 | --- | --- |
 | `completed` | Read the final answer from `reply`. |
 | `needs_input` | Use `reply` as the question. Send the answer in the original session. |
-| `blocked` | Resolve an approval or interactive prompt, or inspect partial work after an idle timeout. No permission is granted automatically. |
+| `blocked` | Check for a policy restriction or interactive prompt that still requires human action. Inspect partial work after an idle timeout. |
 | `timeout` | Check for partial changes before resuming. |
 | `auth_required` | Check `reason` for missing credentials, a missing login, an expired login or an invalid key. Repair the selected profile before retrying. |
 | `quota_exceeded` / `rate_limited` | Check the account's available quota or wait for the rate limit to clear. |

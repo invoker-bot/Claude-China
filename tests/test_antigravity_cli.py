@@ -277,6 +277,7 @@ def test_login_profile_is_listed_and_preview_never_probes_account(keyring_home, 
     preview = keyring_home.invoke(cli.app, ['skills', 'call', 'work', '--dry-run', '-p', 'private'])
     args = json.loads(preview.stdout)['args']
     assert args[:2] == ['--settings', '{"modelProvider":""}']
+    assert '--dangerously-skip-permissions' in args
     assert args[-1] == '--print=<prompt>'
     status.assert_not_called()
 

@@ -87,6 +87,28 @@ that newline. The prompt must contain non-whitespace text and no NUL. Even
 with `-p -`, claudec passes the task to the child in argv, so command length
 limits still apply and sensitive text can be visible in process listings.
 
+## Tool approvals
+
+`claudec skills call` requests these settings on every turn, including
+`--session` and `--continue`. Use `--dry-run` to check the selected flags.
+The caller does not need to add them to the prompt or profile.
+
+| Child CLI | Native option |
+| --- | --- |
+| Claude Code / GLM | `--dangerously-skip-permissions` |
+| Codex | `--dangerously-bypass-approvals-and-sandbox` |
+| Grok | `--dangerously-skip-permissions` (alias for `--always-approve`) |
+| Antigravity | `--dangerously-skip-permissions` |
+| DeepSeek | `--approval-policy never` |
+| Kimi | `--auto` (Never Ask). Its `--yolo` mode can still ask. |
+| Qwen | `--approval-mode yolo` |
+
+Codex disables its own sandbox for these turns. It can access files outside
+the working directory with the caller's OS permissions. Use external isolation
+for sensitive work. Managed policies and OS permissions may still deny an
+operation. Verify the actual result, especially file changes. A completed turn
+can report a denial. Task questions still use `needs_input` when returned.
+
 ## Model and effort
 
 | Profile type and executable | One turn and structured output | `--model M` | `--effort E` |
