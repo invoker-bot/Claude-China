@@ -157,8 +157,11 @@ def test_missing_credentials_fail_closed_for_calls(runner, launch, tmp_path):
     launch.assert_not_called()
 
 
-def test_dry_run_does_not_launch_or_print_secrets_or_prompt(runner, launch):
-    result = runner.invoke(cli.app, ["skills", "call", "my codex", "-p", "private prompt", "--dry-run"])
+@pytest.mark.parametrize("prompt", ["private prompt", "-"])
+def test_dry_run_skips_stdin_and_does_not_launch_or_print_secrets_or_prompt(runner, launch, prompt):
+    # Invalid UTF-8 would fail if the preview tried to read the prompt.
+    args = ["skills", "call", "my codex", "-p", prompt, "--dry-run"]
+    result = runner.invoke(cli.app, args, input=b"\xff")
     assert result.exit_code == 0, result.output
     assert json.loads(result.output)["args"] == ["exec", "--json", "--", "<prompt>"]
     assert "private prompt" not in result.output and "test-secret" not in result.output
@@ -174,7 +177,8 @@ def test_invalid_yaml_does_not_print_profile_contents(runner, args):
     assert "private-key" not in result.output
 
 
-def test_windows_call_forwards_prompt_as_data_and_propagates_child_exit(runner, monkeypatch):
+@pytest.mark.parametrize("via_stdin", [False, True], ids=["argv", "utf8-stdin"])
+def test_windows_call_forwards_prompt_as_data_and_propagates_child_exit(runner, monkeypatch, via_stdin):
     from src.claude_china.desktop import cli_guard, config as desktop_config, playwright_guard, terminal_host
 
     record = {"name": "work", "type": "claude", "mode": "api", "token": "example",
@@ -188,9 +192,14 @@ def test_windows_call_forwards_prompt_as_data_and_propagates_child_exit(runner, 
     from src.claude_china.skills import runner as child_runner
     run = Mock(return_value=TurnResult("failed", reason="child_error", exit_code=7))
     monkeypatch.setattr(child_runner, "run_child", run)
-    task = '--help & "two words"\n中文 $variable'
+    task = (
+        r"""--help & "key: value" | '中文：值' at C:\new folder\test.yaml:12"""
+        "\n"
+        r'  Keep $HOME, `date`, \n and {"key": "a: b"} literal.'
+    )
 
-    result = runner.invoke(cli.app, ["skills", "call", "work", "-p", "-"], input=task)
+    args = ["skills", "call", "work", "-p", "-" if via_stdin else task]
+    result = runner.invoke(cli.app, args, input=task.encode("utf-8") if via_stdin else None)
 
     assert result.exit_code == 7, result.output
     run.assert_called_once()

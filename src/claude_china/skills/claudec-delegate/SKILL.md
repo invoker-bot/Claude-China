@@ -27,23 +27,37 @@ desktop app, browser, web server, TUI or account picker to deliver a prompt.
    or send only the permitted excerpt in an isolated directory. A prompt alone
    cannot enforce permissions. Do not delegate further or add bypass flags.
 
+## Write the child prompt
+
+Prefer English for the child session. Write the task and follow-ups in English
+and ask the child to use English for questions and findings. Honor any requested
+language for the task or deliverable. Preserve original code, paths, identifiers,
+quoted text and diagnostics verbatim. Report back in the user's language.
+
+Specify the goal, inputs, allowed actions and expected output. When including a
+command, name the shell and working directory and say whether to run it or
+review it as text. Omit secrets and unrelated chat history.
+
+Pass an argument array with the entire prompt as one value after `-p`. A colon
+needs no escaping there. For mixed quotes, shell syntax, multiline or untrusted
+text, use `-p -`, set `PYTHONIOENCODING=utf-8` for claudec, write UTF-8 without a
+BOM to stdin and close it. See [quoting and encoding](references/cli.md#prompt-quoting-and-encoding)
+for JSON escapes, PowerShell and POSIX shell examples.
+
 ## Start and continue
 
 The commands below use an illustrative Codex profile. Substitute a real name.
-Each call sends one turn and exits. Use `--dry-run` to inspect native arguments
-without sending anything. See [native CLI options](references/cli.md) for the
-selected tool's model, effort, session flags and limitations.
+Each real call sends one turn and exits. `--dry-run` shows the native arguments
+with `<prompt>` in place of the task. It skips stdin and cannot check prompt
+encoding. See [native CLI options](references/cli.md) for the selected tool's
+model, effort, session flags and limitations.
 
 ```sh
-claudec skills call "review-codex" --model MODEL_ID --effort high -p "Review the parser changes. Return two edge cases." --dry-run
-claudec skills call "review-codex" --effort high -p "Review the parser changes. Return two edge cases."
+claudec skills call "review-codex" --effort high -p "Review the parser changes. Report two edge cases in English." --dry-run
+claudec skills call "review-codex" --effort high -p "Review the parser changes. Report two edge cases in English."
 claudec skills call "review-codex" --session CHILD_ID --effort high -p "Which test would catch the second case?"
 ```
 
-- Pass an argument array through the caller's process tool. For multiline or
-  untrusted text use `-p -`, write the task to stdin, then close stdin. Keep
-  stdout and stderr separate. Send a specific task, inputs, allowed actions and
-  expected result. Avoid including secrets or unrelated chat history.
 - Omit `--model` and `--effort` unless needed. If the user requires an unsupported
   setting, report the limitation and confirm any change before proceeding. Calls
   use the saved authentication, endpoint, proxy and launch protections. They skip
@@ -61,10 +75,10 @@ claudec skills call "review-codex" --session CHILD_ID --effort high -p "Which te
 
 ## Handle the result
 
-Capture stdout even on nonzero exit. Each real call returns **one JSON object**.
-Branch on `status`. Read `reply` and `session_id` directly. The native
-`exit_code` alone cannot establish success. A missing or malformed object is a
-failed call. `--dry-run` returns only the argument preview.
+Capture stdout separately from stderr even on nonzero exit. Each real call
+returns **one JSON object**. Decode it once, branch on `status` and read `reply`
+and `session_id` directly. The native `exit_code` alone cannot establish success.
+A missing or malformed object is a failed call.
 
 | Status | Parent action |
 | --- | --- |

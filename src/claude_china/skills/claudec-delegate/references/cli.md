@@ -6,6 +6,87 @@ profile. The parent reads one object with `status`, `reply`, `session_id`,
 executable. Model IDs, aliases and effort levels depend on the configured
 provider and model.
 
+## Prompt quoting and encoding
+
+Prefer a process API that takes an argument array. Keep the exact profile name,
+each option and each value in separate elements. The whole prompt is one value.
+Use ASCII hyphens and straight quotes for command syntax. Preserve punctuation
+in the data, including the difference between `:` and `：`. A path like
+`C:\src\a b.yaml:12` needs no colon escapes or extra quote characters in argv.
+
+When the caller takes JSON, serialize the array once. For example, this array
+passes a two-line prompt with literal double quotes and single backslashes.
+
+```json
+["claudec", "skills", "call", "review-codex", "-p", "Explain \"key: value\" at C:\\src\\a b.yaml:12.\nReply in English."]
+```
+
+- **JSON** uses `\"` for a quote, `\\` for a backslash, `\n` for a line break
+  and `\\n` for the two characters `\n`. Let the serializer handle these.
+  Decode stdout once as JSON, including escapes like `\u4e2d` in `reply`.
+- **YAML** can interpret a colon followed by a space as a mapping separator.
+  Use a literal block (`|-`) to keep internal line breaks and strip the final one.
+- **PowerShell and POSIX sh** accept `-p 'Check key: value in a b.yaml'` for
+  simple literal text. To include an apostrophe, PowerShell uses `'it''s'` and
+  sh uses `'it'\''s'`. In PowerShell double quotes, use `${name}:` when a
+  variable is followed by a colon. For literal `$name`, keep single quotes.
+  PowerShell uses a backtick for escapes in double quotes. Avoid copying
+  shell escapes into argv or reusing these quoting rules in `cmd.exe`.
+
+### Multiline or shell-sensitive prompts
+
+Use `-p -` for mixed quotes, backticks, pipes, substitutions or untrusted text.
+Write the raw prompt with real newlines to stdin, then close it. Leave backslashes
+alone. Never interpolate external text into a shell script. Send it through the
+process API's stdin instead. The examples below use fixed text.
+
+Match both ends of the pipe. Write UTF-8 without a byte order mark (BOM) and
+set `PYTHONIOENCODING=utf-8` for claudec. Otherwise a local encoding such as GBK
+can silently corrupt non-ASCII input.
+
+In PowerShell, set `$OutputEncoding` for the pipe and use a single-quoted
+here-string. Keep the closing `'@` at column one. Windows PowerShell 5.1 can
+also prepend a BOM from the console input encoding. The example temporarily
+adjusts it on that version. If saving the example as a `.ps1` for 5.1, save
+the **script file** as UTF-8 with a BOM so the shell reads its literals correctly.
+
+```powershell
+& {
+    $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+    $previous = $env:PYTHONIOENCODING
+    $legacy = $PSVersionTable.PSVersion.Major -eq 5
+    if ($legacy) { $savedInput = [Console]::InputEncoding }
+    try {
+        if ($legacy) { [Console]::InputEncoding = $OutputEncoding }
+        $env:PYTHONIOENCODING = 'utf-8'
+        $task = @'
+Check this YAML as text. Explain any syntax errors in English.
+label: "中文：$HOME & 'ok'"
+path: 'C:\new folder\test.yaml'
+'@
+        $task | claudec skills call 'review-codex' -p -
+    } finally {
+        $env:PYTHONIOENCODING = $previous
+        if ($legacy) { [Console]::InputEncoding = $savedInput }
+    }
+}
+```
+
+In a UTF-8 POSIX shell, quote the here-document delimiter to disable expansion.
+
+```sh
+PYTHONIOENCODING=utf-8 claudec skills call 'review-codex' -p - <<'TASK'
+Check this YAML as text. Explain any syntax errors in English.
+label: "中文：$HOME & 'ok'"
+path: 'C:\new folder\test.yaml'
+TASK
+```
+
+Both examples add a final newline. Use the process API for precise control of
+that newline. The prompt must contain non-whitespace text and no NUL. Even
+with `-p -`, claudec passes the task to the child in argv, so command length
+limits still apply and sensitive text can be visible in process listings.
+
 ## Model and effort
 
 | Profile type and executable | One turn and structured output | `--model M` | `--effort E` |

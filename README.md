@@ -387,8 +387,13 @@ claudec skills call team-review -m sonnet --effort high -p "Check the parser tes
 claudec skills call team-review -m sonnet --effort high --session CHILD_ID -p "Give one missing case."
 ```
 
-Use `-p -` for stdin and close the input after sending the prompt. Reuse the
-same profile and working directory. Prefer an explicit
+Pass the prompt as one argument. For mixed quotes or multiple lines, use
+`-p -`, send UTF-8 text through stdin and close it. The skill's
+[quoting and encoding examples](src/claude_china/skills/claudec-delegate/references/cli.md#prompt-quoting-and-encoding)
+show how to match both ends of the pipe in PowerShell and POSIX shells.
+`--dry-run` skips stdin and replaces the prompt with `<prompt>`.
+
+Reuse the same profile and working directory. Prefer an explicit
 ID when several agents share the directory. `--continue` selects the latest
 session where supported. DeepSeek needs the exact ID. The helper skips
 `default_args` and preserves profile authentication, proxy and launcher checks.
