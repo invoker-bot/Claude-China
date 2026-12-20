@@ -1,5 +1,6 @@
 import json
 import os
+import subprocess
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -9,6 +10,19 @@ from typer.testing import CliRunner
 from src.claude_china import cli, upgrades
 from src.claude_china.cli import UPGRADE_PACKAGES
 from src.claude_china.providers import get_provider
+
+
+def mock_deepseek_release(monkeypatch, node_version):
+    def check_output(command, **kwargs):
+        if command in ('npm --version', ['npm', '--version']):
+            return '11.19.1\n'
+        if command == ['node', '--version']:
+            return f'v{node_version}\n'
+        assert command[0] in ('npm', 'npm.cmd')
+        assert command[1:] == ['view', '@deepseek-ai/dsh@latest', 'version', 'engines', '--json']
+        return json.dumps({'version': '0.3.0-rc.4', 'engines': {'node': '^24.22.3 || >=26.13.1'}})
+
+    monkeypatch.setattr(cli.subprocess, 'check_output', check_output)
 
 
 @pytest.fixture(autouse=True)
@@ -264,6 +278,7 @@ def local_upgrade_paths(monkeypatch, tmp_path):
 
 
 def test_default_upgrade_only_updates_existing_installations(monkeypatch, local_upgrade_paths):
+    mock_deepseek_release(monkeypatch, '24.22.3')
     paths = local_upgrade_paths
     paths.add_npm_cli('deepseek')
     paths.add_npm_cli('codex')
@@ -283,11 +298,105 @@ def test_default_upgrade_only_updates_existing_installations(monkeypatch, local_
     assert result.exit_code == 0, result.output
     assert 'Upgrading antigravity, deepseek, zcode...' in result.output
     npm.assert_called_once()
-    assert npm.call_args.args[0][3:] == ['--allow-scripts=@deepseek-ai/dsh', '@deepseek-ai/dsh']
+    assert npm.call_args.args[0][3:] == ['--allow-scripts=@deepseek-ai/dsh', '@deepseek-ai/dsh@latest']
     native.assert_called_once()
     assert native.call_args.args[0].id == 'antigravity'
     zcode.assert_called_once()
     paths.prefix_lookup.assert_called_once()
+
+
+def test_default_upgrade_keeps_incompatible_deepseek_out_of_npm_batch(monkeypatch, local_upgrade_paths):
+    local_upgrade_paths.add_npm_cli('deepseek')
+    local_upgrade_paths.add_npm_cli('codex')
+    mock_deepseek_release(monkeypatch, '24.22.1')
+    npm = Mock(return_value=SimpleNamespace(returncode=0))
+    monkeypatch.setattr(cli, '_run_npm', npm)
+
+    result = CliRunner().invoke(cli.app, ['upgrade'])
+
+    assert result.exit_code == 0, result.output
+    assert 'WARNING: Skipping DeepSeek Harness' in result.output
+    assert '24.22.1' in result.output and '^24.22.3 || >=26.13.1' in result.output
+    assert 'Upgrading codex...' in result.output
+    assert 'DeepSeek Harness: fixture-version' not in result.output
+    npm.assert_called_once()
+    assert npm.call_args.args[0][3:] == ['--allow-scripts=@openai/codex', '@openai/codex']
+
+
+def test_default_upgrade_with_only_incompatible_deepseek_warns_on_stderr(monkeypatch, local_upgrade_paths, capsys):
+    local_upgrade_paths.add_npm_cli('deepseek')
+    mock_deepseek_release(monkeypatch, '25.0.0')
+    install = Mock()
+    monkeypatch.setattr(cli, '_upgrade_selected', install)
+
+    with pytest.raises(SystemExit) as exc:
+        cli.upgrade()
+
+    assert exc.value.code == 0
+    captured = capsys.readouterr()
+    assert 'WARNING: Skipping DeepSeek Harness' in captured.err
+    assert 'incompatible' in captured.err
+    assert 'Node.js 25.0.0' in captured.err and '^24.22.3 || >=26.13.1' in captured.err
+    assert 'claudec upgrade deepseek' in captured.err
+    assert not captured.out
+    install.assert_not_called()
+
+
+def test_explicit_deepseek_upgrade_reports_incompatible_node_before_install(monkeypatch):
+    mock_deepseek_release(monkeypatch, '26.13.0')
+    npm = Mock(return_value=SimpleNamespace(returncode=0))
+    monkeypatch.setattr(cli, '_run_npm', npm)
+
+    result = CliRunner().invoke(cli.app, ['upgrade', 'deepseek'])
+
+    assert result.exit_code == 1, result.output
+    assert 'DeepSeek Harness' in result.output and '0.3.0-rc.4' in result.output
+    assert '26.13.0' in result.output and '^24.22.3 || >=26.13.1' in result.output
+    assert 'claudec upgrade deepseek' in result.output
+    npm.assert_not_called()
+
+
+def test_explicit_deepseek_upgrade_installs_tag_with_unversioned_script_permissions(monkeypatch):
+    mock_deepseek_release(monkeypatch, '26.13.1')
+    npm = Mock(return_value=SimpleNamespace(returncode=0))
+    monkeypatch.setattr(cli, '_run_npm', npm)
+
+    result = CliRunner().invoke(cli.app, ['upgrade', 'deepseek', 'kimi'])
+
+    assert result.exit_code == 0, result.output
+    npm.assert_called_once()
+    assert npm.call_args.args[0][3:] == [
+        '--allow-scripts=@deepseek-ai/dsh,@moonshot-ai/kimi-code',
+        '@deepseek-ai/dsh@latest', '@moonshot-ai/kimi-code',
+    ]
+
+
+@pytest.mark.parametrize('response', [
+    subprocess.CalledProcessError(1, 'npm view'),
+    subprocess.TimeoutExpired('npm view', 20),
+    'not JSON',
+])
+def test_deepseek_metadata_failures_do_not_force_install(monkeypatch, response):
+    monkeypatch.setattr(cli.subprocess, 'check_output', Mock(side_effect=[response]))
+    npm = Mock()
+    monkeypatch.setattr(cli, '_run_npm', npm)
+
+    result = CliRunner().invoke(cli.app, ['upgrade', 'deepseek'])
+
+    assert result.exit_code == 1, result.output
+    assert 'npm view @deepseek-ai/dsh@latest engines' in result.output
+    npm.assert_not_called()
+
+
+def test_excluded_deepseek_does_not_query_registry(monkeypatch, local_upgrade_paths):
+    local_upgrade_paths.add_npm_cli('deepseek')
+    check = Mock(side_effect=AssertionError('excluded CLI must not be checked'))
+    monkeypatch.setattr(cli.subprocess, 'check_output', check)
+
+    result = CliRunner().invoke(cli.app, ['upgrade', '--exclude', 'deepseek'])
+
+    assert result.exit_code == 0, result.output
+    check.assert_not_called()
 
 
 def test_default_upgrade_with_no_installed_tools_is_a_no_op(monkeypatch, local_upgrade_paths):

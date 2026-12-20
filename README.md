@@ -301,8 +301,13 @@ claudec upgrade deepseek kimi qwen
 claudec upgrade zcode
 ```
 
-Use Node.js 24.9 or newer when installing all the npm-backed CLIs, including
-DeepSeek Harness.
+DeepSeek Harness publishes prereleases under the npm `latest` tag. Check the
+current Node.js requirement with `npm view @deepseek-ai/dsh@latest engines.node`.
+If your Node.js version is incompatible, `claudec upgrade` prints a warning to
+stderr, keeps the installed `dsh`, and continues with the other tools. An
+explicit request such as `claudec upgrade deepseek` reports the required range
+and stops before installing anything. Switch to a compatible Node.js version and
+retry the command.
 
 For a first ZCode installation or a new release, claudec builds the standalone
 executable from the official stable source using Git, Node.js, and npm. It

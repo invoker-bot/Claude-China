@@ -474,8 +474,9 @@ def _upgrade_selected(selected, env):
         for provider in npm:
             ensure_not_running(provider.id)
         packages = [provider.npm_package for provider in npm]
+        specs = [provider.npm_install_spec for provider in npm]
         result = _run_npm(["install", "-g", "--ignore-scripts=false"]
-                          + _npm_script_permissions(packages, env) + packages, env)
+                          + _npm_script_permissions(packages, env) + specs, env)
         if result.returncode:
             sys.exit(result.returncode)
     if any(provider.id == "grok" for provider in npm):
@@ -531,6 +532,8 @@ def _upgrade_grok(env):
 
 
 def upgrade(tools=None, exclude=None):
+    from .upgrades import npm_node_incompatibility
+
     selected = _selected_providers(tools, exclude)
     env = os.environ.copy()
     env.pop("GROK_HOME", None)
@@ -540,9 +543,19 @@ def upgrade(tools=None, exclude=None):
         if not selected:
             typer.echo("No installed CLI tools to upgrade.")
             sys.exit(0)
-    typer.echo("Upgrading " + ", ".join(provider.id for provider in selected) + "...")
     try:
-        _upgrade_selected(selected, env)
+        compatible = []
+        for provider in selected:
+            problem = npm_node_incompatibility(provider, env)
+            if not problem:
+                compatible.append(provider)
+            elif tools:
+                raise RuntimeError(f"Cannot upgrade {provider.display}. {problem}")
+            else:
+                typer.secho(f"WARNING: Skipping {provider.display}. {problem}", fg=typer.colors.YELLOW, err=True)
+        if compatible:
+            typer.echo("Upgrading " + ", ".join(provider.id for provider in compatible) + "...")
+            _upgrade_selected(compatible, env)
     except RuntimeError as exc:
         typer.echo(str(exc), err=True)
         sys.exit(1)

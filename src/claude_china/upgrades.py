@@ -20,6 +20,36 @@ class NpmInstallation:
     version: str
 
 
+def npm_node_incompatibility(provider, env) -> Optional[str]:
+    # An explicit tag can select a prerelease that npm's "*" fallback misses,
+    # but it also bypasses npm's preference for Node-compatible releases.
+    if not provider.npm_tag:
+        return None
+    from semantic_version import NpmSpec, Version
+
+    npm = "npm.cmd" if sys.platform == "win32" else "npm"
+    spec = provider.npm_install_spec
+    options = dict(env=env, text=True, encoding="utf-8", stderr=subprocess.DEVNULL, timeout=20)
+    try:
+        release = json.loads(subprocess.check_output(
+            [npm, "view", spec, "version", "engines", "--json"], **options,
+        ))
+        version = Version(release["version"])
+        requirement = release.get("engines", {}).get("node")
+        if not requirement:
+            return None
+        node = subprocess.check_output(["node", "--version"], **options).strip().removeprefix("v")
+        if Version(node) not in NpmSpec(requirement):
+            return (f"Node.js {node} is incompatible with release {version} (requires {requirement}).\n"
+                    f"Switch to a supported Node.js version and run 'claudec upgrade {provider.id}'.")
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError, AttributeError) as exc:
+        raise RuntimeError(
+            f"Could not check Node.js requirements for {spec}. "
+            f"Check 'node --version' and 'npm view {spec} engines'."
+        ) from exc
+    return None
+
+
 def npm_global_prefix() -> Optional[Path]:
     npm = shutil.which("npm.cmd" if sys.platform == "win32" else "npm")
     if not npm:

@@ -23,6 +23,11 @@ class ProviderSpec:
     cli_alias: str = ""
     isolated_api_home: bool = False
     default_model: str = ""
+    npm_tag: str = ""
+
+    @property
+    def npm_install_spec(self) -> str:
+        return f"{self.npm_package}@{self.npm_tag}" if self.npm_tag else self.npm_package
 
 
 PROVIDERS = (
@@ -93,6 +98,7 @@ PROVIDERS = (
         secret_field="api_key",
         config_dir_env="DSH_HOME",
         npm_package="@deepseek-ai/dsh",
+        npm_tag="latest",
         desktop_app_id="deepseek",
         isolated_api_home=True,
     ),
