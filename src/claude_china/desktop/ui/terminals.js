@@ -12,6 +12,7 @@ let CLI_EDIT = null;
 let CLI_SAVING = false;
 let CLI_RETURN_FOCUS;
 function cliTool(kind) { return TERMINALS.tools.find(tool => tool.id === kind); }
+function cliLoginLabel(tool) { return tool?.keyring_login ? 'agy 账号登录' : '登录配置目录'; }
 function cliName(kind) { return cliTool(kind)?.display || kind; }
 function cliSymbol(kind) { return kind === 'claude' || kind === 'codex' ? appSymbol(kind) : icon('terminal'); }
 
@@ -190,10 +191,11 @@ function renderTerminalProfiles() {
     return;
   }
   grid.innerHTML = entries.map(({profile: p, index}) => {
-    const tool = TERMINALS.tools.find(tool => tool.id === p.type);
+    const tool = cliTool(p.type);
+    const loginDetail = tool?.keyring_login ? '共享 agy 当前登录的账号' : '使用独立登录目录';
     return `<article class="terminal-card" data-profile-index="${index}"><div class="terminal-card-top"><span class="terminal-tool-icon" aria-hidden="true">${cliSymbol(p.type)}</span><span class="terminal-tool-name">${esc(cliName(p.type))}</span><span class="terminal-detected ${tool?.installed ? 'is-installed' : ''}">${tool?.installed ? '已检测到' : '未检测到 CLI'}</span></div>` +
-      `<h2 data-i18n-skip>${esc(p.name)}</h2><p class="terminal-card-mode">${p.mode === 'login' ? '登录配置目录' : `API · ${p.has_secret ? '已保存密钥' : '未配置密钥'}`}${p.agent_purge ? ' · agent-purge' : ''}</p>` +
-      `<p class="terminal-endpoint" ${p.mode !== 'login' && p.endpoint ? 'data-i18n-skip' : ''}>${esc(p.mode === 'login' ? '使用独立登录目录' : p.endpoint || '默认服务地址')}</p>` +
+      `<h2 data-i18n-skip>${esc(p.name)}</h2><p class="terminal-card-mode">${p.mode === 'login' ? cliLoginLabel(tool) : `API · ${p.has_secret ? '已保存密钥' : '未配置密钥'}`}${p.agent_purge ? ' · agent-purge' : ''}</p>` +
+      `<p class="terminal-endpoint" ${p.mode !== 'login' && p.endpoint ? 'data-i18n-skip' : ''}>${esc(p.mode === 'login' ? loginDetail : p.endpoint || '默认服务地址')}</p>` +
       `<div class="terminal-card-actions"><button class="btn btn--key" type="button" data-cli-action="launch" ${p.supported ? '' : 'disabled'}>${icon('terminal')}启动终端</button>` +
       `<button class="icon-button" data-cli-action="edit" type="button" aria-label="编辑 ${esc(p.name)}" title="编辑配置">${icon('edit')}</button><button class="icon-button" data-cli-action="copy" type="button" aria-label="复制 ${esc(p.name)}" title="复制配置">${icon('copy')}</button><button class="icon-button terminal-delete" data-cli-action="delete" type="button" aria-label="删除 ${esc(p.name)}" title="删除配置">${icon('trash')}</button></div></article>`;
   }).join('');
@@ -216,27 +218,39 @@ async function terminalAction(name, button, directory = document.getElementById(
   finally { TERMINAL_STARTING = false; if (button.isConnected) { button.disabled = false; button.innerHTML = label; } }
 }
 
-function renderCliMode() {
+function renderCliMode(initialMode) {
   const kind = document.getElementById('cli-type').value;
   const tool = cliTool(kind);
   const modes = tool?.auth_modes || ['api', 'login'];
   const modeSelect = document.getElementById('cli-mode');
-  const requested = modeSelect.value;
-  modeSelect.innerHTML = modes.map(mode => `<option value="${mode}">${mode === 'api' ? 'API 密钥' : '登录配置目录'}</option>`).join('');
+  const requested = initialMode || modeSelect.value;
+  modeSelect.innerHTML = modes.map(mode => `<option value="${mode}">${mode === 'api' ? 'API 密钥' : cliLoginLabel(tool)}</option>`).join('');
   modeSelect.value = modes.includes(requested) ? requested : modes[0];
   modeSelect.disabled = modes.length === 1 || Boolean(CLI_EDIT?.remove);
   const login = modeSelect.value === 'login';
+  const keyringLogin = login && tool?.keyring_login;
+  const directoryLogin = login && !keyringLogin;
   const manualBrowser = login && kind === 'claude';
   document.getElementById('cli-api-fields').hidden = login;
-  document.getElementById('cli-login-fields').hidden = !login;
+  document.getElementById('cli-login-fields').hidden = !directoryLogin;
+  document.getElementById('cli-keyring-hint').hidden = !keyringLogin;
+  document.getElementById('cli-keyring-conversion').hidden = !keyringLogin || CLI_EDIT?.mode !== 'api';
+  if (keyringLogin) modeSelect.setAttribute('aria-describedby', 'cli-keyring-hint');
+  else modeSelect.removeAttribute('aria-describedby');
   document.getElementById('cli-manual-browser-row').hidden = !manualBrowser;
-  document.getElementById('cli-credentials-path').required = login;
+  const credentials = document.getElementById('cli-credentials-path');
+  credentials.required = directoryLogin;
+  credentials.disabled = !directoryLogin || Boolean(CLI_EDIT?.remove);
   // Hidden URL inputs must not prevent submitting a login configuration.
   const baseUrl = document.getElementById('cli-base-url');
   baseUrl.disabled = login || CLI_EDIT?.remove;
   baseUrl.placeholder = tool?.official_base_url || '留空使用 CLI 默认地址';
   document.getElementById('cli-model-row').hidden = !tool?.default_model;
   document.getElementById('cli-model').placeholder = tool?.default_model || '';
+  document.getElementById('cli-default-args').placeholder = kind === 'antigravity' ? '["--effort", "high"]' : '["--model", "sonnet"]';
+  document.getElementById('cli-default-args-hint').textContent = kind === 'antigravity'
+    ? '填写 JSON 字符串数组，例如 ["--effort", "high"]，留空不添加参数。'
+    : '填写 JSON 字符串数组，例如 ["--model", "sonnet"]，留空不添加参数。';
   document.getElementById('cli-agent-purge-row').hidden = !tool?.agent_purge_supported;
   document.getElementById('cli-agent-purge-hint').textContent = TERMINALS.agent_purge_installed
     ? '启动时套用 agent-purge 当前人设。'
@@ -280,7 +294,6 @@ async function openCliEditor(profile = null, remove = false) {
     const tools = document.getElementById('cli-type');
     tools.innerHTML = TERMINALS.tools.map(tool => `<option value="${esc(tool.id)}">${esc(tool.display)}</option>`).join('');
     tools.value = detail?.type || (TERMINAL_FILTER === 'all' ? TERMINALS.tools[0].id : TERMINAL_FILTER);
-    document.getElementById('cli-mode').value = detail?.mode || 'api';
     document.getElementById('cli-base-url').value = detail?.base_url || '';
     document.getElementById('cli-model').value = detail?.model || '';
     document.getElementById('cli-agent-purge').checked = Boolean(detail?.agent_purge);
@@ -289,7 +302,7 @@ async function openCliEditor(profile = null, remove = false) {
       ? detail.manual_browser_login !== false : true;
     document.getElementById('cli-proxy').value = detail?.proxy || '';
     document.getElementById('cli-default-args').value = detail?.default_args?.length ? JSON.stringify(detail.default_args, null, 2) : '';
-    renderCliMode();
+    renderCliMode(detail?.mode || 'api');
   }
   document.getElementById('cli-profile-dialog').showModal();
   document.getElementById(remove ? 'cli-cancel' : 'cli-name').focus();
@@ -313,14 +326,19 @@ async function submitCliProfile(event) {
       const args = raw ? JSON.parse(raw) : [];
       if (!Array.isArray(args) || args.some(arg => typeof arg !== 'string')) throw new Error();
       payload = {name: document.getElementById('cli-name').value, type: document.getElementById('cli-type').value,
-        mode: document.getElementById('cli-mode').value, base_url: document.getElementById('cli-base-url').value,
-        secret: document.getElementById('cli-secret').value, clear_secret: document.getElementById('cli-clear-secret').checked,
-        credentials_path: document.getElementById('cli-credentials-path').value,
+        mode: document.getElementById('cli-mode').value,
         agent_purge: !document.getElementById('cli-agent-purge-row').hidden && document.getElementById('cli-agent-purge').checked,
         manual_browser_login: !document.getElementById('cli-manual-browser-row').hidden && document.getElementById('cli-manual-browser').checked,
         proxy: document.getElementById('cli-proxy').value, default_args: args};
-      if (payload.mode === 'api' && !document.getElementById('cli-model-row').hidden) {
-        payload.model = document.getElementById('cli-model').value.trim();
+      if (payload.mode === 'api') {
+        payload.base_url = document.getElementById('cli-base-url').value;
+        payload.secret = document.getElementById('cli-secret').value;
+        payload.clear_secret = document.getElementById('cli-clear-secret').checked;
+        if (!document.getElementById('cli-model-row').hidden) {
+          payload.model = document.getElementById('cli-model').value.trim();
+        }
+      } else if (!cliTool(payload.type)?.keyring_login) {
+        payload.credentials_path = document.getElementById('cli-credentials-path').value;
       }
     } catch (_) { cliFormError('默认参数需填写 JSON 字符串数组，例如 ["--model", "sonnet"]。'); return; }
   }
@@ -401,7 +419,7 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('cli-profile-form').onsubmit = submitCliProfile;
   for (const id of ['cli-dialog-close', 'cli-cancel']) document.getElementById(id).onclick = closeCliEditor;
   document.getElementById('cli-profile-dialog').addEventListener('cancel', event => { event.preventDefault(); closeCliEditor(); });
-  document.getElementById('cli-mode').onchange = renderCliMode;
+  document.getElementById('cli-mode').onchange = () => renderCliMode();
   document.getElementById('cli-type').onchange = () => {
     for (const id of ['cli-base-url', 'cli-model', 'cli-secret']) document.getElementById(id).value = '';
     document.getElementById('cli-clear-secret').checked = false;

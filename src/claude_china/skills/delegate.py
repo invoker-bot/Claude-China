@@ -10,6 +10,10 @@ from ..providers import get_cli_provider, get_provider
 
 def configured(profile):
     if isinstance(profile, LoginProfile):
+        if get_provider(profile.type).keyring_login:
+            # No per-profile directory. The native status probe runs after the
+            # launcher's environment and network checks, never while listing.
+            return True
         try:
             return bool(profile.credentials_path and any(Path(profile.credentials_path).expanduser().iterdir()))
         except OSError:

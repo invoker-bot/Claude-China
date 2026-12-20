@@ -46,7 +46,7 @@ def test_duplicate_or_invalid_noninteractive_add_leaves_store_unchanged(tmp_path
         ['add', '--type', 'claude'],
         ['add', '--name', 'bad', '--type', 'unknown'],
         ['add', '--name', 'bad', '--type', 'claude', '--base-url', 'javascript:bad'],
-        ['add', '--name', 'bad', '--type', 'antigravity', '--mode', 'login'],
+        ['add', '--name', 'bad', '--type', 'glm', '--mode', 'login'],
     ]:
         result = runner.invoke(cli.app, arguments)
         assert result.exit_code != 0

@@ -21,7 +21,7 @@ per-app environment settings, and check for launcher updates from the header.
 ## Features
 
 - Manage multiple profiles from one command-line interface
-- Support API-key and isolated login/credential profiles
+- Use API keys, isolated login directories or [Antigravity's native account](#antigravity-cli-login-and-api-setup)
 - Configure a custom endpoint and proxy for each profile
 - Forward arguments to the underlying AI CLI
 - [Delegate a task to another CLI](#delegate-to-another-cli) from a desktop or terminal agent and resume its session
@@ -369,8 +369,9 @@ a CLI with an existing `claudec` profile. It needs no skill installation.
 3. Run `claudec skills profiles` to find the child's exact profile name and
    CLI type without displaying keys or URLs. If needed, use `claudec add` and
    finish login before delegating. The `configured` and `installed` fields check
-   local setup only. Empty login directories fail this check. A nonempty
-   directory or a saved key cannot prove a remote login or model access.
+   local setup only. Empty login directories fail this check. Antigravity uses
+   the native account, so `skills call` checks `agy login --status` before
+   sending a task for a login profile. Listing profiles does not check accounts.
 
 For example, ask Codex **“Use $claudec-delegate with my team-review profile
 to check the parser tests, then ask that same session for one missing case.”**
@@ -448,8 +449,7 @@ must have been saved by the child before they can be resumed.
 ## Profiles and configuration
 
 Profiles are stored in `~/.claudec/config.yaml`. Use API mode when the profile
-should provide a token or API key. Use login mode when the CLI should use an
-isolated credentials directory.
+should provide a token or API key. Use login mode for the CLI's own sign-in.
 
 Example configuration:
 
@@ -492,11 +492,17 @@ profiles:
     mode: api
     base_url: ""
     api_key: gemini-...
+
+  antigravity-login:
+    name: antigravity-login
+    type: antigravity
+    mode: login
 ```
 
-Login profiles isolate credentials through the provider-specific environment
-variables used by the CLIs. API profiles set the corresponding endpoint and
-authentication variables for the selected provider.
+Directory-based login profiles isolate credentials through the CLI's home
+environment variable. Antigravity login profiles share the current `agy`
+account in the operating-system keyring. API profiles set the selected
+provider's endpoint and authentication variables.
 
 Keep tokens and personal configuration out of source control. `claudec show`
 masks saved credentials by default; use `--reveal` only when disclosure is
@@ -597,11 +603,39 @@ depending on the Codex version. This confirms the local authentication method;
 the server validates the key and API account access when a request is sent. See OpenAI's
 [Codex authentication documentation](https://developers.openai.com/codex/auth/).
 
-### Antigravity CLI API setup
+### Antigravity CLI login and API setup
 
-Antigravity CLI uses the native `agy` executable. The first integration supports
-Gemini API-key profiles, custom Gemini-compatible endpoints, proxies and argument
-forwarding. Creating or saving an API profile explicitly enables
+**Account login.** Use an up-to-date native `agy` with `--settings` and
+`login --status` support. In the desktop profile editor, select **Antigravity
+CLI → Sign in with agy**. From a terminal, create a separate login profile to
+keep any existing API profile intact.
+
+```bash
+claudec add --name antigravity-login --type antigravity --mode login
+claudec run antigravity-login login --status
+# Only if signed out
+claudec run antigravity-login login
+claudec run antigravity-login
+```
+
+Use `claudec run antigravity-login login --no-browser` to open the sign-in
+link yourself. Chat defaults such as `--model` are skipped for `login` and
+`logout`. If you convert an API profile with `claudec edit NAME --mode login`,
+its saved API key and endpoint are removed from that profile.
+
+All Antigravity login profiles use the same signed-in account. You can give
+each one different proxy and launch options. Omit `--credentials-path`. A
+sign-out through `agy` affects the other login profiles too. Claude China
+does not copy OAuth tokens or change your home directory. See Google's
+[authentication guide](https://antigravity.google/docs/install/?tab=cli).
+
+Login launches clear inherited Gemini API variables and use a
+[session-only settings override](https://antigravity.google/docs/cli/reference/)
+to set `modelProvider` to the empty string. This keeps Google sign-in working
+even when Gemini API mode is enabled on disk. Inline `--settings` overrides are
+preserved. If passing a settings file, include `"modelProvider": ""` in it.
+
+**Gemini API key.** Creating or saving an API profile explicitly enables
 `"modelProvider": "gemini"` in `~/.gemini/antigravity-cli/settings.json` while
 preserving other settings. To repair that setting without recreating a profile:
 
@@ -617,12 +651,9 @@ own `~/.gemini/antigravity-cli/` directory name remains unchanged.
 Only setting `GEMINI_API_KEY` is not sufficient. Claude China validates both the
 key and this setting before launch, and supplies `GOOGLE_GEMINI_BASE_URL` only
 when a custom endpoint is configured. See Google's
-[authentication documentation](https://antigravity.google/docs/cli/install/).
+[Gemini API documentation](https://antigravity.google/docs/gemini-api/).
 
-Antigravity login-directory profiles are deliberately unsupported: `agy` keeps
-account credentials in the operating-system keyring and has no supported isolated
-auth-profile selector. Claude China does not extract OAuth tokens, automate
-account rotation or emulate isolation by replacing `HOME`. Review Google's
+Review Google's
 [third-party software FAQ](https://antigravity.google/docs/faq/) before wrapping
 consumer-plan account sessions. Antigravity session history and usage statistics
 are also not claimed in this release; the desktop UI marks those capabilities as
@@ -866,7 +897,7 @@ Grok Bot desktop controls do not manage the separate Grok CLI or its profiles.
 Antigravity desktop controls detect `Antigravity.exe`, `Antigravity.app` and the
 Linux `Antigravity` command, with manual paths for portable installations. They
 launch only the official app and never read its account credentials. Desktop
-settings and safety checks are separate from `antigravity` API profiles.
+settings and safety checks are separate from `antigravity` CLI profiles.
 
 ### Installing missing desktop apps
 

@@ -24,6 +24,7 @@ class ProviderSpec:
     isolated_api_home: bool = False
     default_model: str = ""
     npm_tag: str = ""
+    keyring_login: bool = False
 
     @property
     def npm_install_spec(self) -> str:
@@ -82,7 +83,7 @@ PROVIDERS = (
         official_base_url="",
         env={"GOOGLE_GEMINI_BASE_URL": "base_url", "GEMINI_API_KEY": "api_key"},
         secret_field="api_key",
-        auth_modes=("api",),
+        keyring_login=True,
         desktop_app_id="antigravity",
         managed_env=("AGY_ADC_AUTH",),
         native_upgrade="https://antigravity.google/cli/install",

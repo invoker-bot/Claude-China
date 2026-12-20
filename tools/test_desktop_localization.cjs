@@ -101,9 +101,9 @@ async function main() {
     await page.locator('[data-terminal-view="profiles"]').click();
     await page.locator('#new-cli-profile').click();
     await page.locator('#cli-type').selectOption('antigravity');
-    assert.equal(await page.locator('#cli-mode option').count(), 1);
+    assert.equal(await page.locator('#cli-mode option').count(), 2);
     assert.equal(await page.locator('#cli-mode').inputValue(), 'api');
-    assert.equal(await page.locator('#cli-mode').isDisabled(), true);
+    assert.equal(await page.locator('#cli-mode').isDisabled(), false);
     assert.equal(await page.locator('#cli-base-url').getAttribute('placeholder'), 'Leave blank to use the CLI default endpoint');
     assert.ok((await page.locator('#cli-secret-hint').textContent()).includes('Gemini API authentication'));
     await page.locator('#cli-name').fill('Antigravity browser test');
@@ -111,7 +111,59 @@ async function main() {
     await page.locator('#cli-submit').click(); await terminalReady();
     await page.waitForFunction(() => !CLI_SAVING);
     await page.locator('#terminal-launch-profile').selectOption('Antigravity browser test'); await terminalReady();
-    await text('#terminal-history-note', 'Session history is not available for this CLI. Select a project above to start a new session.');
+    await text('#terminal-history .terminal-empty p', 'Session history is not available for this CLI. Select a project above to start a new session.');
+
+    const agyCard = page.locator('.terminal-card').filter({hasText:'Antigravity browser test'});
+    await agyCard.locator('[data-cli-action="edit"]').click();
+    await page.locator('#cli-mode').selectOption('login');
+    await text('#cli-mode option:checked', 'Sign in with agy');
+    assert.equal(await page.locator('#cli-keyring-hint').isVisible(), true);
+    assert.equal(await page.locator('#cli-keyring-conversion').isVisible(), true);
+    assert.equal(await page.locator('#cli-mode').getAttribute('aria-describedby'), 'cli-keyring-hint');
+    assert.equal(await page.locator('#cli-agent-purge-hint').evaluate(el => getComputedStyle(el).display), 'block');
+    assert.equal(await page.locator('#cli-default-args').getAttribute('placeholder'), '["--effort", "high"]');
+    assert.equal(await page.locator('#cli-credentials-path').isVisible(), false);
+    assert.equal(await page.locator('#cli-credentials-path').isDisabled(), true);
+    assert.equal(await page.locator('#cli-api-fields').isVisible(), false);
+    assert.equal(await page.locator('#cli-profile-form').evaluate(form => form.checkValidity()), true);
+    for (const [lang, label] of [['zh-CN', 'agy 账号登录'], ['zh-TW', 'agy 帳號登入'], ['en', 'Sign in with agy']]) {
+      await page.evaluate(value => {
+        const select = document.querySelector('#app-language');
+        select.value = value;
+        select.dispatchEvent(new Event('change'));
+      }, lang);
+      await page.waitForFunction(value => document.documentElement.lang === value && !document.querySelector('#app-language').disabled, lang);
+      await text('#cli-mode option:checked', label);
+      assert.equal(await page.locator('#cli-mode').inputValue(), 'login');
+      assert.equal(await page.locator('#cli-credentials-path').isVisible(), false);
+    }
+    await page.locator('#cli-type').selectOption('codex');
+    assert.equal(await page.locator('#cli-mode').getAttribute('aria-describedby'), null);
+    assert.equal(await page.locator('#cli-default-args').getAttribute('placeholder'), '["--model", "sonnet"]');
+    assert.equal(await page.locator('#cli-credentials-path').isVisible(), true);
+    assert.equal(await page.locator('#cli-credentials-path').isEnabled(), true);
+    assert.equal(await page.locator('#cli-profile-form').evaluate(form => form.checkValidity()), false);
+    await page.locator('#cli-credentials-path').fill('~/.codex-profiles/temporary');
+    await page.locator('#cli-type').selectOption('antigravity');
+    await page.locator('#cli-submit').click();
+    await page.waitForFunction(() => !CLI_SAVING && !document.querySelector('#cli-profile-dialog').open);
+    await terminalReady();
+    await text('.terminal-card:last-child .terminal-card-mode', 'Sign in with agy');
+    const saved = await page.evaluate(async () => (await api().get_cli_profile('Antigravity browser test')).data);
+    assert.equal(saved.mode, 'login');
+    assert.ok(!saved.credentials_path && !saved.base_url && !saved.has_secret);
+    // Reopening a login profile after an API-only tool must restore login mode.
+    await page.locator('#new-cli-profile').click();
+    await page.locator('#cli-type').selectOption('glm');
+    assert.equal(await page.locator('#cli-mode').isDisabled(), true);
+    await page.locator('#cli-cancel').click();
+    await agyCard.locator('[data-cli-action="edit"]').click();
+    assert.equal(await page.locator('#cli-mode').inputValue(), 'login');
+    assert.equal(await page.locator('#cli-keyring-conversion').isVisible(), false);
+    await page.locator('#cli-mode').selectOption('api');
+    assert.equal(await page.locator('#cli-keyring-hint').isVisible(), false);
+    assert.equal(await page.locator('#cli-api-fields').isVisible(), true);
+    await page.locator('#cli-cancel').click();
 
     // Late asynchronous updates and nested diagnostics use the current language.
     await page.locator('#open-settings').click();

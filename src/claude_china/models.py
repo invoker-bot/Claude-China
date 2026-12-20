@@ -105,6 +105,8 @@ def profile_from_dict(data: dict) -> BaseProfile:
 
     if mode == "login":
         credentials_path = data.get("credentials_path", "")
+        if provider.keyring_login and credentials_path:
+            raise ValueError(f"{provider.display} uses the system keyring. Omit --credentials-path.")
         if credentials_path and not Path(credentials_path).expanduser().is_absolute():
             raise ValueError("credentials_path must be absolute or start with ~")
         manual_browser_login = data.get("manual_browser_login")
@@ -143,6 +145,8 @@ def profile_to_dict(profile: BaseProfile) -> dict:
     # Add mode field
     if isinstance(profile, LoginProfile):
         data["mode"] = "login"
+        if get_provider(profile.type).keyring_login:
+            data.pop("credentials_path", None)
     else:
         data["mode"] = "api"
 

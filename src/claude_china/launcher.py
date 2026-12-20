@@ -77,12 +77,10 @@ def prepare_environment(profile, base_env=None):
     if isinstance(profile, LoginProfile):
         if profile.manual_browser_login and ptype != "claude":
             raise ValueError("Manual browser login currently supports Claude Code only")
-        # Expand ~ to home directory
-        credentials_path = os.path.expanduser(profile.credentials_path)
-        # Set the appropriate config dir env var based on profile type
-        # Each supported CLI exposes an environment variable for its home dir.
+        # Keyring-backed login uses the system account without changing HOME.
         config_dir_var = CONFIG_DIR_ENV_VARS.get(ptype)
         if config_dir_var:
+            credentials_path = os.path.expanduser(profile.credentials_path)
             if not credentials_path:
                 raise ValueError(f"Login profile '{profile.name or ptype}' is missing credentials_path")
             os.makedirs(credentials_path, exist_ok=True)
@@ -281,6 +279,9 @@ def prepare_profile_command(profile, command, arguments, env, cwd=None, *, execu
         if profile.type == "kimi" and env.get("KIMI_CODE_HOME"):
             env["KIMI_HOME"] = env["KIMI_CODE_HOME"]
     arguments = list(arguments)
+    if isinstance(profile, LoginProfile) and get_provider(profile.type).keyring_login:
+        from .antigravity import login_arguments
+        arguments = login_arguments(arguments, cwd=cwd)
     if profile.type == "deepseek" and not arguments:
         arguments = ["web"]
     if isinstance(profile, ApiProfile) and profile.type == "qwen":
@@ -349,6 +350,10 @@ def launch(profile_dict, extra_args, use_default_args=True, *, run_cli=None):
         print(str(exc), file=sys.stderr)
         sys.exit(1)
 
+    keyring_login = isinstance(profile, LoginProfile) and provider.keyring_login
+    if keyring_login and extra_args and extra_args[0] in ("login", "logout"):
+        # agy's account subcommands reject chat options such as --model.
+        use_default_args = False
     final_args = merge_launch_args(extra_args, profile.default_args, use_default_args)
     full_cmd = [cmd_path] + final_args
 
@@ -377,7 +382,8 @@ def launch(profile_dict, extra_args, use_default_args=True, *, run_cli=None):
     if sys.platform == "win32":
         from .desktop import cli_guard
         codex_api = ptype == "codex" and isinstance(profile, ApiProfile)
-        if run_cli is not None or cli_guard.enabled(data) or codex_api or purge_enabled or provider.isolated_api_home:
+        if (run_cli is not None or cli_guard.enabled(data) or codex_api or purge_enabled
+                or provider.isolated_api_home or keyring_login):
             from .desktop.terminal_host import resolve_cli_argv
             try:
                 command = resolve_cli_argv(ptype)

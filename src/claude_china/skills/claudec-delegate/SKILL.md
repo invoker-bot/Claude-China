@@ -15,8 +15,9 @@ desktop app, browser, web server, TUI or account picker to deliver a prompt.
    JSON with only `name`, `type`, `cli`, `configured` and `installed`. Select the
    exact saved **name** matching the requested tool. If the intended account is
    ambiguous, clarify it before sending any content.
-2. Require both booleans. A nonempty login directory or saved API credential is
-   only a local check. The CLI may still report expired authentication. If the profile
+2. Require both booleans. They describe local configuration. Login may have expired.
+   Antigravity login profiles share the system keyring account. The helper checks
+   `agy login --status` before sending the prompt. If the profile
    is missing, stop and point to `claudec add`. If the command is missing, identify
    the missing CLI. Never fall back to a bare executable, another account or a
    GUI, and never read a credential file or request a key in chat.

@@ -23,9 +23,13 @@ plus a record revision to reject stale forms after an external CLI edit. Delete
 removes only the profile entry. Blank API keys preserve
 the current value on edits of the same tool/authentication mode; changing either
 requires new credentials. The page receives only a `has_secret` flag.
-Antigravity CLI offers API mode only. Saving its profile explicitly enables
-`modelProvider=gemini` in `~/.gemini/antigravity-cli/settings.json`, preserves
-other JSON settings, and never reads or changes operating-system keyring entries.
+Antigravity CLI offers **Sign in with agy** and API key mode. Login profiles
+share the current account in the operating-system keyring. They need no
+credentials directory. On first launch, follow the native CLI sign-in prompts.
+Saving a login profile leaves `~/.gemini/antigravity-cli/settings.json` alone.
+The launcher sets `modelProvider` to an empty string for that process using
+`--settings`. Saving an API profile enables `modelProvider=gemini` on disk
+while preserving other JSON settings. See the [CLI login instructions](../README.md#antigravity-cli-login-and-api-setup).
 DeepSeek Harness, Kimi Code and Qwen Code offer API and login profiles. GLM uses
 its Coding Plan API key with Claude Code. Each of these API profiles gets its
 own client data directory. Use the model field for Kimi, Qwen and GLM to select

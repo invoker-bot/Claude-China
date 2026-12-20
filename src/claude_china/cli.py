@@ -10,7 +10,7 @@ from typer.core import TyperCommand
 from .config import load_config, transaction
 from .profiles import (
     list_profiles, add_profile, remove_profile, show_profile,
-    create_profile_data, update_profile_data,
+    configure_profile, create_profile_data, update_profile_data,
 )
 from .launcher import find_command, launch
 from .grok import find_npm_installation, home_binary, check_version as check_grok_version
@@ -120,6 +120,9 @@ def skills_call(
     except ValueError as exc:
         return _emit_turn(TurnResult("failed", reason="invalid_options", error=str(exc)))
     if dry_run:
+        if provider.keyring_login and record.get("mode") == "login":
+            from .antigravity import login_arguments
+            args = login_arguments(args)
         typer.echo(json.dumps({"cli": provider.command, "args": args}))
         return
     result = run_turn(record, args, kind=provider.id, session=session, timeout=timeout, idle_timeout=idle_timeout)
@@ -150,13 +153,6 @@ def _secret_from_stdin():
     if not secret:
         raise ValueError("No secret was provided on standard input")
     return secret
-
-
-def _configure_provider(provider):
-    if provider.settings_provider == "gemini":
-        from .antigravity import configure_gemini_api
-        return configure_gemini_api()
-    return None
 
 
 @app.command(name="doctor")
@@ -200,7 +196,7 @@ def add_command(
     mode: Optional[str] = typer.Option(None, "--mode", help="api or login, when supported"),
     base_url: Optional[str] = typer.Option(None, "--base-url"),
     model: Optional[str] = typer.Option(None, "--model", help="Model for Kimi, Qwen or GLM API profiles"),
-    credentials_path: Optional[str] = typer.Option(None, "--credentials-path"),
+    credentials_path: Optional[str] = typer.Option(None, "--credentials-path", help="Login directory. Omit for Antigravity."),
     proxy: Optional[str] = typer.Option(None, "--proxy"),
     default_args: Optional[str] = typer.Option(None, "--default-args"),
     secret_stdin: bool = typer.Option(False, "--secret-stdin", help="Read the API secret from standard input"),
@@ -221,7 +217,7 @@ def add_command(
             with transaction() as config:
                 if record["name"] in config.get("profiles", {}):
                     raise ValueError(f"Profile '{record['name']}' already exists")
-                _configure_provider(get_provider(record["type"]))
+                configure_profile(record)
                 config.setdefault("profiles", {})[record["name"]] = record
     except ValueError as exc:
         raise typer.BadParameter(str(exc)) from None
@@ -235,7 +231,7 @@ def edit_command(
     mode: Optional[str] = typer.Option(None, "--mode"),
     base_url: Optional[str] = typer.Option(None, "--base-url"),
     model: Optional[str] = typer.Option(None, "--model", help="Model for Kimi, Qwen or GLM API profiles"),
-    credentials_path: Optional[str] = typer.Option(None, "--credentials-path"),
+    credentials_path: Optional[str] = typer.Option(None, "--credentials-path", help="Login directory. Omit for Antigravity."),
     proxy: Optional[str] = typer.Option(None, "--proxy"),
     clear_proxy: bool = typer.Option(False, "--clear-proxy"),
     default_args: Optional[str] = typer.Option(None, "--default-args"),
@@ -270,7 +266,7 @@ def edit_command(
             new_name = updated["name"]
             if new_name != profile and new_name in config["profiles"]:
                 raise ValueError(f"Profile '{new_name}' already exists")
-            _configure_provider(get_provider(updated["type"]))
+            configure_profile(updated)
             del config["profiles"][profile]
             config["profiles"][new_name] = updated
     except ValueError as exc:

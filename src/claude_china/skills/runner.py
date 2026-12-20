@@ -115,7 +115,24 @@ def _collect(process, output, timeout, idle_timeout):
                 break
 
 
-def run_child(argv, env, *, kind, timeout, idle_timeout, session=None):
+def run_child(argv, env, *, kind, timeout, idle_timeout, session=None, check_agy_login=False):
+    if check_agy_login:
+        from .. import agent_purge, antigravity
+        started = monotonic()
+        # Check the guarded executable, even when agent-purge wraps the chat.
+        executable = env.get(agent_purge.REAL_BIN) or argv[0]
+        try:
+            status = antigravity.login_status(executable, env, min(timeout, 15))
+        except subprocess.TimeoutExpired:
+            return TurnResult("timeout", session_id=session, reason="login_check_timeout")
+        if status == 1:
+            return TurnResult("auth_required", session_id=session, reason="not_logged_in")
+        if status:
+            return TurnResult("failed", session_id=session, reason="login_check_failed",
+                              error="Check that agy supports --settings and login --status.")
+        timeout -= monotonic() - started
+        if timeout <= 0:
+            return TurnResult("timeout", session_id=session, reason="deadline_exceeded")
     output = [bytearray(), bytearray()]
     process = subprocess.Popen(
         argv, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -133,7 +150,8 @@ def run_child(argv, env, *, kind, timeout, idle_timeout, session=None):
 
 
 def run_turn(record, args, *, kind, timeout, idle_timeout, session=None):
-    run_cli = partial(run_child, kind=kind, session=session, timeout=timeout, idle_timeout=idle_timeout)
+    run_cli = partial(run_child, kind=kind, session=session, timeout=timeout, idle_timeout=idle_timeout,
+                      check_agy_login=kind == "antigravity" and record.get("mode") == "login")
     diagnostics = io.StringIO()
     try:
         # The regular launcher may print local checks and exit before spawning.

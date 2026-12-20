@@ -25,6 +25,12 @@ are separate controls from reasoning effort. For DeepSeek, `--profile headless` 
 dsh mode. The outer profile is still the saved claudec name. GLM runs through
 Claude Code. ZCode is an upgrade target without a claudec profile type.
 
+Antigravity login profiles share the account signed in to `agy`. The helper
+selects native login for this session even if Gemini API mode is configured
+on disk. For `auth_required`, ask the user to sign in privately with
+`claudec run PROFILE login` and verify with `claudec run PROFILE login --status`.
+Never collect sign-in links or authorization codes in the parent conversation.
+
 ## Session routing
 
 Use `--session ID` to continue a known conversation or `--continue` for the

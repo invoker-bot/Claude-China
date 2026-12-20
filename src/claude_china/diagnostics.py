@@ -78,7 +78,10 @@ def collect(profile_name=None, versions=False):
             except ValueError as exc:
                 errors.append(str(exc))
         if record.get("mode", "api") == "login":
-            if not profile.credentials_path:
+            if provider.keyring_login:
+                warnings.append("Shared agy system keyring. Check sign-in with "
+                                f"'claudec run \"{name}\" login --status'.")
+            elif not profile.credentials_path:
                 errors.append("credentials_path is missing")
             elif not Path(profile.credentials_path).expanduser().is_dir():
                 warnings.append("the credentials directory will be created on launch")

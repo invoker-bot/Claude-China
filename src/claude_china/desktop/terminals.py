@@ -12,6 +12,7 @@ from .. import agent_purge, config as cli_config
 from ..launcher import (find_command, find_executable, prepare_environment, prepare_profile_command,
                         resolve_default_args, PROXY_ENV_VARS)
 from ..models import VALID_TYPES, OFFICIAL_BASE_URLS, profile_from_dict, profile_to_dict
+from ..profiles import configure_profile
 from ..providers import PROVIDERS, get_provider, safety_app_id
 from . import config, safety, terminal_history
 from .env import merge_env
@@ -154,10 +155,14 @@ class TerminalService:
             elif old.get('type') == kind and old.get('agent_purge') is True:
                 value['agent_purge'] = True
             if mode == 'login':
-                credentials = _text(payload.get('credentials_path'), '登录配置目录', required=True)
-                if not Path(credentials).expanduser().is_absolute():
-                    raise ValueError('登录配置目录必须使用绝对路径或 ~ 开头的路径。')
-                value['credentials_path'] = credentials
+                if provider.keyring_login:
+                    if payload.get('credentials_path'):
+                        raise ValueError('Antigravity CLI 使用 agy 当前登录的账号，无需登录配置目录。')
+                else:
+                    credentials = _text(payload.get('credentials_path'), '登录配置目录', required=True)
+                    if not Path(credentials).expanduser().is_absolute():
+                        raise ValueError('登录配置目录必须使用绝对路径或 ~ 开头的路径。')
+                    value['credentials_path'] = credentials
                 unchanged = old.get('type') == kind and old.get('mode', 'api') == mode
                 manual = payload.get('manual_browser_login', old.get('manual_browser_login') if unchanged else None)
                 if (manual is not None and not isinstance(manual, bool)) or (manual and kind != 'claude'):
@@ -176,9 +181,7 @@ class TerminalService:
                 elif unchanged:
                     value['model'] = old.get('model')
             record = profile_to_dict(profile_from_dict(value))
-            if provider.settings_provider:
-                from ..antigravity import configure_gemini_api
-                configure_gemini_api()
+            configure_profile(record)
             # Keep extension fields written by CLI versions this UI does not know.
             fields = {'name', 'type', 'mode', 'proxy', 'default_args', 'base_url', 'token', 'api_key', 'credentials_path',
                       'manual_browser_login', 'model', 'agent_purge'}
@@ -222,6 +225,7 @@ class TerminalService:
                 'tools': [{'id': provider.id, 'display': provider.display,
                            'installed': bool(find_command(provider.id)),
                            'auth_modes': list(provider.auth_modes),
+                           'keyring_login': provider.keyring_login,
                            'official_base_url': provider.official_base_url,
                            'default_model': provider.default_model,
                            'agent_purge_supported': bool(provider.agent_purge_harness),

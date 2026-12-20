@@ -87,7 +87,7 @@ if (new URLSearchParams(location.search).has("preview")) {
     {id:'claude', display:'Claude Code', installed:true, auth_modes:['api','login'], official_base_url:'https://api.anthropic.com', history_supported:true, agent_purge_supported:true},
     {id:'codex', display:'Codex CLI', installed:true, auth_modes:['api','login'], official_base_url:'https://api.openai.com/v1', history_supported:true, agent_purge_supported:true},
     {id:'grok', display:'Grok CLI', installed:false, auth_modes:['api','login'], official_base_url:'https://api.x.ai/v1', history_supported:true, agent_purge_supported:true},
-    {id:'antigravity', display:'Antigravity CLI', installed:true, auth_modes:['api'], settings_provider:'gemini', history_supported:false, agent_purge_supported:true},
+    {id:'antigravity', display:'Antigravity CLI', installed:true, auth_modes:['api','login'], keyring_login:true, settings_provider:'gemini', history_supported:false, agent_purge_supported:true},
     {id:'deepseek', display:'DeepSeek Harness', installed:true, auth_modes:['api','login'], history_supported:false, agent_purge_supported:false},
     {id:'kimi', display:'Kimi Code CLI', installed:true, auth_modes:['api','login'], official_base_url:'https://api.kimi.com/coding/v1', default_model:'kimi-for-coding', history_supported:false, agent_purge_supported:true},
     {id:'qwen', display:'Qwen Code', installed:true, auth_modes:['api','login'], official_base_url:'https://dashscope.aliyuncs.com/compatible-mode/v1', default_model:'qwen3-coder-plus', history_supported:false, agent_purge_supported:true},

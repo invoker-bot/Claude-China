@@ -302,12 +302,13 @@ h1 { font-size: 26px; font-weight: 650; letter-spacing: -.5px; }
 .cli-form-body { padding: 0 26px 22px; overflow-y: auto; min-height: 0; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 .cli-field { display: flex; flex-direction: column; gap: 6px; margin-top: 15px; font-size: 13px; }
 .cli-field .field-hint { margin: 0; font-size: 12px; }
+#cli-keyring-conversion { margin-top: 4px; color: var(--text); }
 .cli-field input, .cli-field select, .cli-field textarea { width: 100%; }
 .cli-field textarea { resize: vertical; min-height: 74px; font-family: var(--mono); font-size: 12px; }
 .cli-form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
 .cli-clear-secret { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; margin-top: 12px; }
-#cli-manual-browser-row { align-items: flex-start; }
-#cli-manual-browser-row .field-hint { display: block; }
+#cli-manual-browser-row, #cli-agent-purge-row { align-items: flex-start; }
+.cli-clear-secret .field-hint { display: block; }
 .cli-form-error { padding: 0 26px 15px; flex: none; }
 .cli-dialog .editor-actions { flex: none; padding: 16px 26px; }
 .btn--danger { background: #a73e50; border-color: #c95a6d; color: white; }

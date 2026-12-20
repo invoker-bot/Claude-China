@@ -20,6 +20,13 @@ def _secret_display(value, reveal):
     return value if reveal else "********"
 
 
+def configure_profile(record):
+    """Only API profiles opt in to an upstream API provider on disk."""
+    if record.get("mode", "api") == "api" and get_provider(record["type"]).settings_provider == "gemini":
+        from .antigravity import configure_gemini_api
+        configure_gemini_api()
+
+
 def list_profiles(config):
     profiles = config.get("profiles", {})
 
@@ -37,7 +44,7 @@ def list_profiles(config):
 
         # Determine what to display in the Base URL/Credentials column
         if mode == "login":
-            url_or_creds = p.get("credentials_path", "")
+            url_or_creds = "System keyring" if get_provider(ptype).keyring_login else p.get("credentials_path", "")
         else:  # api mode
             url_or_creds = p.get("base_url", "")
 
@@ -88,7 +95,9 @@ def add_profile(config):
             sys.exit(1)
         profile_data["mode"] = mode
 
-        if mode == "login":
+        if mode == "login" and provider.keyring_login:
+            print("Antigravity uses the shared agy account in the system keyring.")
+        elif mode == "login":
             credentials_path = input("Credentials path (optional, auto-generate if empty): ").strip()
             if not credentials_path:
                 credentials_path = f"~/.{ptype}-profiles/{name}"
@@ -126,9 +135,7 @@ def add_profile(config):
 
     profile_from_dict(profile_data)
     config.setdefault("profiles", {})[name] = profile_data
-    if provider.settings_provider:
-        from .antigravity import configure_gemini_api
-        configure_gemini_api()
+    configure_profile(profile_data)
     return config
 
 
@@ -154,7 +161,13 @@ def create_profile_data(name, ptype, mode="api", base_url=None, secret="",
     if mode == "login":
         if secret:
             raise ValueError("Login profiles do not accept an API secret")
-        record["credentials_path"] = credentials_path or f"~/.{ptype}-profiles/{name}"
+        if provider.keyring_login:
+            if credentials_path:
+                raise ValueError(f"{provider.display} uses the system keyring. Omit --credentials-path.")
+            if base_url is not None:
+                raise ValueError("Login profiles do not accept an API endpoint")
+        else:
+            record["credentials_path"] = credentials_path or f"~/.{ptype}-profiles/{name}"
     else:
         record["base_url"] = provider.official_base_url if base_url is None else base_url
         record[provider.secret_field] = secret or ""
@@ -184,7 +197,8 @@ def update_profile_data(record, changes):
             updated.pop(key, None)
         updated["mode"] = mode
         if mode == "login":
-            updated["credentials_path"] = f"~/.{provider.id}-profiles/{updated['name']}"
+            if not provider.keyring_login:
+                updated["credentials_path"] = f"~/.{provider.id}-profiles/{updated['name']}"
         else:
             updated["base_url"] = provider.official_base_url
     for key in ("base_url", "credentials_path", "model", "agent_purge"):
@@ -231,7 +245,9 @@ def show_profile(config, name, reveal=False):
         mode = profile_dict.get("mode", "api")
         print(f"Mode: {mode}")
 
-        if mode == "login":
+        if mode == "login" and get_provider(profile.type).keyring_login:
+            print("Login: shared agy account in the system keyring")
+        elif mode == "login":
             credentials_path = profile_dict.get("credentials_path", "N/A")
             print(f"Credentials Path: {credentials_path}")
             if profile.type == "claude":
