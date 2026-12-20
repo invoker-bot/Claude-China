@@ -24,6 +24,7 @@ per-app environment settings, and check for launcher updates from the header.
 - Support API-key and isolated login/credential profiles
 - Configure a custom endpoint and proxy for each profile
 - Forward arguments to the underlying AI CLI
+- [Delegate a task to another CLI](#delegate-to-another-cli) from a desktop or terminal agent and resume its session
 - Set per-profile default arguments such as `--model`
 - Upgrade all supported AI CLIs, or select and exclude tools explicitly
 - Standalone Windows, macOS and Linux desktop launcher
@@ -271,6 +272,7 @@ claudec show <profile>               Show profile details with masked credential
 claudec doctor [profile]             Validate local configuration and CLI detection
 claudec remove <profile>             Remove a profile
 claudec upgrade                      Upgrade installed CLI tools
+claudec skills install               Install the CLI delegation skill for a calling agent
 claudec --version                    Show the installed version
 claudec --help                       Show command help
 ```
@@ -335,6 +337,61 @@ prefix, so an older native installation earlier on `PATH` cannot shadow the
 package updated by `claudec upgrade`. Native installations remain supported
 when the npm package is absent. Login credentials still use the profile's own
 `GROK_HOME`.
+
+## Delegate to another CLI
+
+Install the bundled [`claudec-delegate` skill](src/claude_china/skills/claudec-delegate/SKILL.md)
+in the **calling agent**. The caller can be a desktop app, editor or terminal
+agent that loads skills and can run local commands. The child always runs as
+a CLI with an existing `claudec` profile. It needs no skill installation.
+
+1. Install a CLI release that includes `claudec skills`, or run
+   `python -m pip install -e .` in this checkout. Check that the caller can
+   run `claudec` and the target CLI in its environment.
+2. Choose the skills directory the **caller** reads. Run one of the following
+   commands per caller and reload its skills or start a new conversation.
+
+   ```sh
+   # Codex desktop and CLI, and other agents using ~/.agents/skills
+   claudec skills install
+   # Claude Code with its standard configuration directory
+   claudec skills install --dir "~/.claude/skills"
+   # Other callers or a custom profile home
+   claudec skills install --dir "/path/to/caller/skills"
+   ```
+
+   Each command installs a `claudec-delegate` subdirectory, including the
+   [CLI flag and response guide](src/claude_china/skills/claudec-delegate/references/cli.md).
+   Repeating the command is safe. To refresh differing bundled files after a
+   package upgrade, review local edits first and add `--force`. Other files stay
+   in place. See [Codex skill locations](https://developers.openai.com/codex/skills/)
+   and [Claude Code skills](https://code.claude.com/docs/en/skills).
+3. Run `claudec skills profiles` to find the child's exact profile name and
+   CLI type without displaying keys or URLs. If needed, use `claudec add` and
+   finish login before delegating. The `configured` and `installed` fields check
+   local setup only. They cannot verify a remote login or model access.
+
+For example, ask Codex **“Use $claudec-delegate with my team-review profile
+to check the parser tests, then ask that same session for one missing case.”**
+In Claude Code, invoke `/claudec-delegate` with the task.
+
+For a Claude Code profile named `team-review`, the equivalent commands are
+shown below. The first previews the argument list without contacting a model.
+Replace `CHILD_ID` with the `session_id` from the second command.
+
+```sh
+claudec skills call team-review -m sonnet --effort high -p "Check the parser tests." --dry-run
+claudec skills call team-review -m sonnet --effort high -p "Check the parser tests."
+claudec skills call team-review -m sonnet --effort high --session CHILD_ID -p "Give one missing case."
+```
+
+Use `-p -` for stdin. The command returns native JSON or JSONL and the CLI's
+exit status. Reuse the same profile and working directory. Prefer an explicit
+ID when several agents share the directory. `--continue` selects the latest
+session where supported. DeepSeek needs the exact ID. The helper skips
+`default_args` and preserves profile authentication, proxy and launcher checks.
+Headless tools may edit files automatically. Enforce any required permissions
+in the caller's execution environment before sending a task.
 
 ## Profiles and configuration
 

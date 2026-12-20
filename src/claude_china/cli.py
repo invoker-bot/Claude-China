@@ -1,3 +1,4 @@
+import json
 import os
 import sys
 import subprocess
@@ -21,6 +22,77 @@ app = typer.Typer(
     help="Claude China: switch AI coding profiles and launch CLI or desktop apps",
     add_completion=False,
 )
+
+
+skills_app = typer.Typer(help="Install the delegation skill and call a saved CLI profile.", add_completion=False)
+app.add_typer(skills_app, name="skills")
+
+
+@skills_app.command("install")
+def skills_install(
+    directory: Optional[str] = typer.Option(None, "--dir", help="Caller skills directory (default ~/.agents/skills)."),
+    force: bool = typer.Option(False, "--force", help="Replace differing bundled files, keeping other files."),
+):
+    """Install or refresh claudec-delegate for the calling agent."""
+    from .skills import install_skill
+    try:
+        path = install_skill(directory, force=force)
+    except (OSError, ValueError) as exc:
+        typer.echo(f"Could not install skill. {exc}", err=True)
+        raise typer.Exit(1)
+    typer.echo(f"Installed {path}. Reload skills or start a new conversation in the calling agent.")
+
+
+def _skill_profiles():
+    from yaml import YAMLError
+
+    try:
+        return load_config()["profiles"]
+    except (OSError, ValueError, YAMLError):
+        # A YAML parser error can include the offending line and its credentials.
+        typer.echo("Cannot read profiles. Check your claudec configuration.", err=True)
+        raise typer.Exit(1) from None
+
+
+@skills_app.command("profiles")
+def skills_profiles():
+    """List saved CLI targets as JSON without keys, URLs or credential paths."""
+    from .skills.delegate import profile_summary
+    typer.echo(json.dumps([profile_summary(name, record) for name, record in _skill_profiles().items()]))
+
+
+@skills_app.command("call")
+def skills_call(
+    profile: str = typer.Argument(..., help="Exact saved claudec profile name."),
+    prompt: str = typer.Option(..., "--prompt", "-p", help="One task, or - to read from stdin."),
+    model: Optional[str] = typer.Option(None, "--model", "-m", help="Model ID or alias supported by the target."),
+    effort: Optional[str] = typer.Option(None, "--effort", help="Reasoning level supported by the target."),
+    session: Optional[str] = typer.Option(None, "--session", help="Resume a specific child session ID."),
+    latest: bool = typer.Option(False, "--continue", help="Resume the latest session in this directory."),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Preview arguments with the prompt redacted."),
+):
+    """Run one CLI turn and return the child's native JSON or JSONL output."""
+    from . import launcher
+    from .models import profile_from_dict
+    from .providers import get_cli_provider
+    from .skills.delegate import configured, turn_args
+
+    record = _skill_profiles().get(profile)
+    if record is None or not configured(profile_from_dict(record)):
+        typer.echo("Select a configured profile from 'claudec skills profiles' or run 'claudec add'.", err=True)
+        raise typer.Exit(1)
+    provider = get_cli_provider(record["type"])
+    task = "<prompt>" if dry_run else prompt
+    if task == "-":
+        task = sys.stdin.read()
+    try:
+        args = turn_args(provider.id, task, model=model, effort=effort, session=session, latest=latest)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from None
+    if dry_run:
+        typer.echo(json.dumps({"cli": provider.command, "args": args}))
+        return
+    launcher.launch(record, args, use_default_args=False, direct_argv=True)
 
 
 @app.command(name="list")

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Claude China CLI Delegation"
+  short_description: "Call another agent CLI using a saved claudec profile"
+  default_prompt: "Use $claudec-delegate to ask another CLI for a second opinion through a configured claudec profile and retain the session for follow-up."

@@ -291,7 +291,7 @@ def prepare_profile_command(profile, command, arguments, env, cwd=None, *, execu
     return (wrapper or list(command)) + arguments
 
 
-def launch(profile_dict, extra_args, use_default_args=True):
+def launch(profile_dict, extra_args, use_default_args=True, *, direct_argv=False):
     # Convert dict to dataclass
     profile = profile_from_dict(profile_dict)
     ptype = profile.type
@@ -374,7 +374,7 @@ def launch(profile_dict, extra_args, use_default_args=True):
     if sys.platform == "win32":
         from .desktop import cli_guard
         codex_api = ptype == "codex" and isinstance(profile, ApiProfile)
-        if cli_guard.enabled(data) or codex_api or purge_enabled or provider.isolated_api_home:
+        if direct_argv or cli_guard.enabled(data) or codex_api or purge_enabled or provider.isolated_api_home:
             from .desktop.terminal_host import resolve_cli_argv
             try:
                 command = resolve_cli_argv(ptype)

@@ -36,6 +36,7 @@ include = ["claude_china*"]
 
 [tool.setuptools.package-data]
 claude_china = ["desktop/ui/*"]
+"claude_china.skills" = ["claudec-delegate/SKILL.md", "claudec-delegate/agents/*.yaml", "claudec-delegate/references/*.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
