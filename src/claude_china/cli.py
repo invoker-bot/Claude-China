@@ -50,15 +50,32 @@ def _skill_profiles():
         return load_config()["profiles"]
     except (OSError, ValueError, YAMLError):
         # A YAML parser error can include the offending line and its credentials.
-        typer.echo("Cannot read profiles. Check your claudec configuration.", err=True)
-        raise typer.Exit(1) from None
+        raise ValueError("Cannot read profiles. Check your claudec configuration.") from None
 
 
 @skills_app.command("profiles")
 def skills_profiles():
     """List saved CLI targets as JSON without keys, URLs or credential paths."""
     from .skills.delegate import profile_summary
-    typer.echo(json.dumps([profile_summary(name, record) for name, record in _skill_profiles().items()]))
+    try:
+        profiles = _skill_profiles()
+    except ValueError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1)
+    typer.echo(json.dumps([profile_summary(name, record) for name, record in profiles.items()]))
+
+
+def _emit_turn(result):
+    from dataclasses import asdict
+
+    typer.echo(json.dumps(asdict(result), ensure_ascii=True))
+    if result.status in ("completed", "needs_input"):
+        return
+    if result.status == "timeout":
+        raise typer.Exit(124)
+    if result.reason == "interrupted":
+        raise typer.Exit(130)
+    raise typer.Exit(result.exit_code if result.exit_code and 0 < result.exit_code < 126 else 1)
 
 
 @skills_app.command("call")
@@ -69,18 +86,31 @@ def skills_call(
     effort: Optional[str] = typer.Option(None, "--effort", help="Reasoning level supported by the target."),
     session: Optional[str] = typer.Option(None, "--session", help="Resume a specific child session ID."),
     latest: bool = typer.Option(False, "--continue", help="Resume the latest session in this directory."),
+    timeout: float = typer.Option(600.0, "--timeout", help="Maximum seconds for the child turn."),
+    idle_timeout: float = typer.Option(180.0, "--idle-timeout", help="Seconds without output before stopping (0 disables)."),
     dry_run: bool = typer.Option(False, "--dry-run", help="Preview arguments with the prompt redacted."),
 ):
-    """Run one CLI turn and return the child's native JSON or JSONL output."""
-    from . import launcher
+    """Return one JSON object with status, final reply and child session ID."""
+    import math
     from .models import profile_from_dict
     from .providers import get_cli_provider
     from .skills.delegate import configured, turn_args
+    from .skills.results import TurnResult
+    from .skills.runner import run_turn
 
-    record = _skill_profiles().get(profile)
-    if record is None or not configured(profile_from_dict(record)):
-        typer.echo("Select a configured profile from 'claudec skills profiles' or run 'claudec add'.", err=True)
-        raise typer.Exit(1)
+    try:
+        record = _skill_profiles().get(profile)
+    except ValueError as exc:
+        return _emit_turn(TurnResult("failed", reason="invalid_config", error=str(exc)))
+    if record is None:
+        return _emit_turn(TurnResult("failed", reason="unknown_profile",
+                                     error="Select a profile from 'claudec skills profiles'."))
+    if not configured(profile_from_dict(record)):
+        reason = "not_logged_in" if record.get("mode") == "login" else "missing_credentials"
+        return _emit_turn(TurnResult("auth_required", reason=reason))
+    if not (math.isfinite(timeout) and timeout > 0 and math.isfinite(idle_timeout) and idle_timeout >= 0):
+        return _emit_turn(TurnResult("failed", reason="invalid_timeout",
+                                     error="Use positive --timeout and non-negative --idle-timeout seconds."))
     provider = get_cli_provider(record["type"])
     task = "<prompt>" if dry_run else prompt
     if task == "-":
@@ -88,11 +118,12 @@ def skills_call(
     try:
         args = turn_args(provider.id, task, model=model, effort=effort, session=session, latest=latest)
     except ValueError as exc:
-        raise typer.BadParameter(str(exc)) from None
+        return _emit_turn(TurnResult("failed", reason="invalid_options", error=str(exc)))
     if dry_run:
         typer.echo(json.dumps({"cli": provider.command, "args": args}))
         return
-    launcher.launch(record, args, use_default_args=False, direct_argv=True)
+    result = run_turn(record, args, kind=provider.id, session=session, timeout=timeout, idle_timeout=idle_timeout)
+    _emit_turn(result)
 
 
 @app.command(name="list")

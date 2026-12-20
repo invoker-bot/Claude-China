@@ -1,7 +1,8 @@
 # Native CLI options and responses
 
 `claudec skills call PROFILE -p "TASK"` chooses the executable from the saved
-profile. The tables show how the helper translates its options for that
+profile. The parent reads one object with `status`, `reply`, `session_id`,
+`reason`, `exit_code` and `error`. The tables show how claudec translates its options for that
 executable. Model IDs, aliases and effort levels depend on the configured
 provider and model.
 
@@ -29,7 +30,7 @@ Claude Code. ZCode is an upgrade target without a claudec profile type.
 Use `--session ID` to continue a known conversation or `--continue` for the
 latest one. Never combine them. A fresh call lets the child assign the ID.
 
-| Profile | Native argument for `--session ID` | Native argument for `--continue` | Where to read the ID and answer |
+| Profile | Native argument for `--session ID` | Native argument for `--continue` | Native output parsed by claudec |
 | --- | --- | --- | --- |
 | Claude / GLM | `--resume ID` | `--continue` | JSON `session_id` and `result`. Check `is_error`. |
 | Codex | `exec resume --json ID` | `exec resume --json --last` | JSONL `thread.started` → `thread_id`. Read the last completed `agent_message` item's `text`, then check `turn.completed` or `turn.failed`. |

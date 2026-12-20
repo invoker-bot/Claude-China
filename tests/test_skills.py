@@ -1,6 +1,6 @@
 import json
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import ANY, Mock
 
 import pytest
 import yaml
@@ -8,6 +8,7 @@ from typer.testing import CliRunner
 
 from src.claude_china import cli, config, launcher
 from src.claude_china.providers import provider_ids
+from src.claude_china.skills.results import TurnResult
 
 
 @pytest.fixture
@@ -20,7 +21,7 @@ def runner(tmp_path, monkeypatch):
 
 @pytest.fixture
 def launch(runner, monkeypatch):
-    mock = Mock()
+    mock = Mock(return_value=TurnResult("completed", reply="done", exit_code=0))
     monkeypatch.setattr(launcher, "launch", mock)
     config.save_config({"profiles": {
         f"my {kind}": {"name": f"my {kind}", "type": kind, "mode": "api",
@@ -104,7 +105,7 @@ def test_call_resumes_specific_cli_without_default_args(runner, launch, kind, ex
     result = runner.invoke(cli.app, ["skills", "call", f"my {kind}", "--session", "abc", "-p", "task"])
     assert result.exit_code == 0, result.output
     launch.assert_called_once_with(config.load_config()["profiles"][f"my {kind}"], expected,
-                                   use_default_args=False, direct_argv=True)
+                                   use_default_args=False, run_cli=ANY)
 
 
 @pytest.mark.parametrize("kind,effort", [
@@ -184,8 +185,9 @@ def test_windows_call_forwards_prompt_as_data_and_propagates_child_exit(runner, 
     monkeypatch.setattr(playwright_guard, "prepare_environment", lambda env, **kwargs: env)
     monkeypatch.setattr(terminal_host, "resolve_cli_argv", lambda kind: ["node.exe", "cli.js"])
     monkeypatch.setattr(cli_guard, "enabled", lambda data: False)
-    run = Mock(return_value=Mock(returncode=7))
-    monkeypatch.setattr(launcher.subprocess, "run", run)
+    from src.claude_china.skills import runner as child_runner
+    run = Mock(return_value=TurnResult("failed", reason="child_error", exit_code=7))
+    monkeypatch.setattr(child_runner, "run_child", run)
     task = '--help & "two words"\n中文 $variable'
 
     result = runner.invoke(cli.app, ["skills", "call", "work", "-p", "-"], input=task)
@@ -194,4 +196,5 @@ def test_windows_call_forwards_prompt_as_data_and_propagates_child_exit(runner, 
     run.assert_called_once()
     assert run.call_args.args[0] == ["node.exe", "cli.js", "--output-format", "json", "-p", "--", task]
     assert not run.call_args.kwargs.get("shell")
-    assert run.call_args.kwargs["env"]["ANTHROPIC_AUTH_TOKEN"] == "example"
+    assert run.call_args.args[1]["ANTHROPIC_AUTH_TOKEN"] == "example"
+    assert json.loads(result.stdout)["exit_code"] == 7

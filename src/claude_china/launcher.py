@@ -291,7 +291,8 @@ def prepare_profile_command(profile, command, arguments, env, cwd=None, *, execu
     return (wrapper or list(command)) + arguments
 
 
-def launch(profile_dict, extra_args, use_default_args=True, *, direct_argv=False):
+def launch(profile_dict, extra_args, use_default_args=True, *, run_cli=None):
+    """Launch normally, or hand the guarded argv and environment to a skills runner."""
     # Convert dict to dataclass
     profile = profile_from_dict(profile_dict)
     ptype = profile.type
@@ -361,6 +362,8 @@ def launch(profile_dict, extra_args, use_default_args=True, *, direct_argv=False
             full_cmd, targets = router_guardian.cli_targets(resolve_cli_argv(ptype) + final_args, env, data)
             guardian = router_guardian.start('playwright', targets, report, settings)
             env = playwright_guard.prepare_router_environment(env)
+            if run_cli is not None:
+                return run_cli(full_cmd, env)
             result = subprocess.run(full_cmd, env=env)
         except KeyboardInterrupt:
             sys.exit(130)
@@ -374,7 +377,7 @@ def launch(profile_dict, extra_args, use_default_args=True, *, direct_argv=False
     if sys.platform == "win32":
         from .desktop import cli_guard
         codex_api = ptype == "codex" and isinstance(profile, ApiProfile)
-        if direct_argv or cli_guard.enabled(data) or codex_api or purge_enabled or provider.isolated_api_home:
+        if run_cli is not None or cli_guard.enabled(data) or codex_api or purge_enabled or provider.isolated_api_home:
             from .desktop.terminal_host import resolve_cli_argv
             try:
                 command = resolve_cli_argv(ptype)
@@ -408,6 +411,8 @@ def launch(profile_dict, extra_args, use_default_args=True, *, direct_argv=False
                                                    executable=cmd_path)
                 if (codex_api or purge_enabled) and desktop_config.launch_settings_changed(data, desktop_config.load_desktop_config()):
                     raise ValueError('检测期间启动设置发生变化，请重试。')
+                if run_cli is not None:
+                    return run_cli(full_cmd, env)
                 result = subprocess.run(full_cmd, env=env)
                 sys.exit(result.returncode)
             except (OSError, ValueError) as exc:
@@ -439,6 +444,8 @@ def launch(profile_dict, extra_args, use_default_args=True, *, direct_argv=False
             if ((purge_enabled or (ptype == "codex" and isinstance(profile, ApiProfile)))
                     and desktop_config.launch_settings_changed(data, desktop_config.load_desktop_config())):
                 raise ValueError('检测期间启动设置发生变化，请重试。')
+            if run_cli is not None:
+                return run_cli(full_cmd, env)
             os.execvpe(full_cmd[0], full_cmd, env)
         except (OSError, ValueError) as exc:
             print(f"Error: {exc}", file=sys.stderr)

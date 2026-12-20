@@ -369,7 +369,8 @@ a CLI with an existing `claudec` profile. It needs no skill installation.
 3. Run `claudec skills profiles` to find the child's exact profile name and
    CLI type without displaying keys or URLs. If needed, use `claudec add` and
    finish login before delegating. The `configured` and `installed` fields check
-   local setup only. They cannot verify a remote login or model access.
+   local setup only. Empty login directories fail this check. A nonempty
+   directory or a saved key cannot prove a remote login or model access.
 
 For example, ask Codex **“Use $claudec-delegate with my team-review profile
 to check the parser tests, then ask that same session for one missing case.”**
@@ -385,13 +386,64 @@ claudec skills call team-review -m sonnet --effort high -p "Check the parser tes
 claudec skills call team-review -m sonnet --effort high --session CHILD_ID -p "Give one missing case."
 ```
 
-Use `-p -` for stdin. The command returns native JSON or JSONL and the CLI's
-exit status. Reuse the same profile and working directory. Prefer an explicit
+Use `-p -` for stdin and close the input after sending the prompt. Reuse the
+same profile and working directory. Prefer an explicit
 ID when several agents share the directory. `--continue` selects the latest
 session where supported. DeepSeek needs the exact ID. The helper skips
 `default_args` and preserves profile authentication, proxy and launcher checks.
 Headless tools may edit files automatically. Enforce any required permissions
 in the caller's execution environment before sending a task.
+
+### Handle child questions and failures
+
+Each `claudec skills call` turn writes one JSON object to stdout, including
+when the child fails. The command consumes the native JSON or JSONL stream.
+Capture stdout on nonzero exits too. A dry run only previews arguments.
+
+```json
+{
+  "status": "needs_input",
+  "reply": "Which parser should I check?",
+  "session_id": "0526d050-dc9e-46d2-9186-552a5647dfe3",
+  "reason": "question",
+  "exit_code": 0,
+  "error": null
+}
+```
+
+If the parent knows the answer from the authorized task, it can reply directly.
+Otherwise it should ask the user first. Continue the example in the same directory.
+
+```sh
+claudec skills call team-review -m sonnet --effort high --session 0526d050-dc9e-46d2-9186-552a5647dfe3 -p "The YAML parser. Continue the review."
+```
+
+| `status` | What the caller should do |
+| --- | --- |
+| `completed` | Read the final answer from `reply`. |
+| `needs_input` | Use `reply` as the question. Send the answer in the original session. |
+| `blocked` | Resolve an approval or interactive prompt, or inspect partial work after an idle timeout. No permission is granted automatically. |
+| `timeout` | Check for partial changes before resuming. |
+| `auth_required` | Check `reason` for missing credentials, a missing login, an expired login or an invalid key. Repair the selected profile before retrying. |
+| `quota_exceeded` / `rate_limited` | Check the account's available quota or wait for the rate limit to clear. |
+| `failed` | Inspect `reason` and any safe `error` detail. Missing or mismatched session IDs must be resolved before continuing. |
+
+The wrapper exits with 0 for `completed` and `needs_input`, 124 for `timeout`,
+and a nonzero code for other failures. The JSON `exit_code` is the child's own
+code or `null` if it never ran. Check `status` even if that code is zero.
+The ID may be `null` if the child never supplied one. Pause that task and
+recover its ID before answering. Never use `--continue` to guess between
+parallel tasks. Check authorization even if an approval is phrased as an
+ordinary question.
+
+The default child deadline is 600 seconds. After 180 seconds without output,
+the runner stops the child and reports `blocked` with `idle_timeout`. Adjust
+these with `--timeout 900 --idle-timeout 300`. Set `--idle-timeout 0` for a
+quiet tool while retaining the overall deadline. Make the parent process's
+timeout longer to allow startup and cleanup. A stop does not undo edits.
+Question detection uses explicit events and common phrasing. Authentication
+and quota failures depend on diagnostics from the CLI or provider. Sessions
+must have been saved by the child before they can be resumed.
 
 ## Profiles and configuration
 

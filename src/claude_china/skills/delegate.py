@@ -10,7 +10,10 @@ from ..providers import get_cli_provider, get_provider
 
 def configured(profile):
     if isinstance(profile, LoginProfile):
-        return bool(profile.credentials_path and Path(profile.credentials_path).expanduser().is_dir())
+        try:
+            return bool(profile.credentials_path and any(Path(profile.credentials_path).expanduser().iterdir()))
+        except OSError:
+            return False
     secret = getattr(profile, get_provider(profile.type).secret_field)
     return bool(secret and secret.strip())
 
