@@ -155,6 +155,60 @@ session forks, restore-code flags and bare interactive resume pickers. A child
 may share its history directory with other profiles. A latest-session shortcut
 can pick up someone else's work even in the same repository.
 
+## Two-way conversation
+
+In this example, the child already knows two values called A and B. Keep the
+same working directory for both answers. Replace `review-codex` with the
+original profile name and `CHILD_ID` with the child's returned `session_id`.
+
+### The parent knows the answer
+
+The child asks which effort the caller requested.
+
+```json
+{"status":"needs_input","reason":"question","reply":"Which effort level did you request?","session_id":"CHILD_ID","exit_code":0,"error":null}
+```
+
+The parent launched this session with `--effort low`. Answer immediately.
+
+```sh
+claudec skills call "review-codex" --effort low --session CHILD_ID -p "I requested low effort. Continue the task."
+```
+
+### The user needs to decide
+
+The next turn returns `needs_input` with `reply` asking “A then B or B then A?”
+The order was never specified. Use the parent's own interaction tool when
+available, such as `request_user_input_async`, `request_user_input` or
+`AskUserQuestion`. Keep the pending question linked to the child's ID while
+waiting for the user's reply.
+For a Chinese-speaking user, the parent could ask “你希望按什么顺序输出？”
+with choices “A 在前（A|B）” and “B 在前（B|A）”. In plain chat, number the
+choices and wait for the answer. Accept a clear free-text answer too.
+
+Once the user picks “B 在前”, start the following command, write the answer
+shown in the second block to stdin as UTF-8 and close the stream.
+
+```sh
+claudec skills call "review-codex" --effort low --session CHILD_ID -p -
+```
+
+```text
+The user chose B first, then A. Continue the task and return the two saved values in that order separated by a single pipe.
+```
+
+Check the returned ID and status. If the child returns `completed`, verify
+that the actual values appear in the selected order. For another question,
+repeat the decision process. If the user cancels, leave the task stopped.
+
+### Several children are waiting
+
+Ask once when the same decision applies to several tasks. Name the affected
+tasks and keep each pending question linked to its own profile, directory,
+child ID and settings. Send the decision separately to each original session.
+Map by meaning even if the children list the options in different orders.
+For unrelated questions, label each one so answers reach only the intended child.
+
 ## Example handoffs
 
 The following names are placeholders. Use the exact name returned by

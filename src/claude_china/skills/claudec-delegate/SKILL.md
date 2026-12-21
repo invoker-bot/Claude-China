@@ -1,6 +1,6 @@
 ---
 name: claudec-delegate
-description: "Delegate a task to a CLI through a saved claudec profile. Choose a model and reasoning effort, answer a child agent's questions in the same session, and handle blocked turns or authentication errors. 跨工具调用子 Agent、指定模型和推理强度、处理追问和阻塞、续接 CLI 会话。"
+description: "Delegate a task to a CLI through a saved claudec profile. Choose a model and reasoning effort, answer child questions directly or ask the user to decide, resume the same session, and handle blocked turns or authentication errors. 跨工具调用子 Agent、指定模型和推理强度、直接回答追问或请用户选择、续接原会话并处理阻塞。"
 ---
 
 # Delegate a CLI turn
@@ -39,6 +39,11 @@ quoted text and diagnostics verbatim. Report back in the user's language.
 Specify the goal, inputs, allowed actions and expected output. When including a
 command, name the shell and working directory and say whether to run it or
 review it as text. Omit secrets and unrelated chat history.
+
+When a task may need clarification, include a request like this in the prompt.
+
+> If you need a decision to proceed, pause the affected work. Give the options
+> and their consequences, then end with a plain-text question for me to answer.
 
 Pass an argument array with the entire prompt as one value after `-p`. A colon
 needs no escaping there. For mixed quotes, shell syntax, multiline or untrusted
@@ -90,22 +95,47 @@ block before continuing. Do not resend the task or disable protection.
 | Status | Parent action |
 | --- | --- |
 | `completed` | Use the final `reply`, check relevant changes and report the outcome. |
-| `needs_input` | Read the question in `reply`. Answer from known facts and existing authority. If a decision is missing, relay the question and choices to the user and wait. Then send the answer with `--session` and the exact returned ID. |
+| `needs_input` | [Answer the child's question](#answer-child-questions) and resume the original task, even when the turn exited with code 0. |
 | `blocked` | An external policy or interactive step can still block the child. For `approval_required` or `interactive_prompt`, report what is needed. Do not send a blind confirmation or retry with broader permissions. For `idle_timeout`, inspect partial changes before continuing. |
 | `timeout` | The deadline elapsed or the provider timed out. Verify side effects before considering a longer bounded follow-up. |
 | `auth_required` | Report the affected profile and `reason`. Have the user sign in again or repair the saved credential privately. Never switch accounts or retry unchanged credentials. |
 | `quota_exceeded` / `rate_limited` | Stop for budget or quota exhaustion. Respect a provider's retry interval for a rate limit. Avoid duplicate work. |
 | `failed` | Report `reason` and available `error`. For missing or mismatched sessions, stop and recover the original ID before proceeding. |
 
-For example, if `reply` asks “Which parser?” and the task specifies the YAML
-parser, send `claudec skills call "review-codex" --session CHILD_ID --effort high -p "The YAML parser. Continue the review."`
-from the original directory. Recheck the returned status after every turn.
-If `session_id` is null, pause that task until the original ID is verified.
-Do not use `--continue` as a substitute when tasks overlap. Other independent
-tasks may continue. Stop on a repeated unresolved question. Never silently
-open a new conversation. Even a plain question can ask for permission to
-delete data, spend money or publish work. Check the user's actual authorization
-before answering, regardless of the returned status.
+## Answer child questions
+
+On `needs_input`, keep the question and choices from `reply` with the child's
+`session_id`, profile, absolute working directory, model and effort. Keep a
+separate record for each waiting child. The CLI has exited, so the parent
+handles the question and sends the answer in a new turn.
+
+1. **Answer directly when possible.** Use the user's instructions, previous
+   decisions, verified project facts and the choices the user delegated to you.
+   Check available context first. If it resolves the question, reply to the
+   child immediately without asking the user to confirm it again.
+2. **Ask the user only for the unresolved decision.** For a preference, missing
+   requirement or new authorization, use the parent's own question or choice
+   tool. Present the question in the user's language with the relevant options
+   and consequences. If no tool is available, ask in chat. Wait for an explicit
+   answer, even if the tool acknowledges the request or preselects a default.
+   If several children need the same decision, ask once and route the answer
+   to each affected session. Clarify ambiguous answers before proceeding.
+   Independent tasks may continue. Check authorization before agreeing to delete
+   data, spend money or publish work, even in no-approval mode.
+3. **Resume the exact child.** In the original directory, call the same profile
+   with `--session CHILD_ID` and repeat any explicit model and effort. Send the
+   answer, including what the selected option means, and tell the child to
+   continue the original task. Use `-p -` for user-supplied text. Never guess
+   with `--continue` or start over. If the ID is missing or mismatched, pause
+   until the original session is verified.
+4. **Check the next result.** Handle each new question the same way until the
+   task completes or encounters a blocker. If the same question persists after
+   a clear answer, report the unresolved issue instead of replaying the answer.
+
+See [two-way conversation examples](references/cli.md#two-way-conversation)
+for a direct answer, a user choice and multiple children waiting on one decision.
+
+## Timeouts and privacy
 
 Set the caller's command timeout longer than the child's `--timeout` (default
 600 seconds). `--idle-timeout` defaults to 180 seconds of silence. For a slow

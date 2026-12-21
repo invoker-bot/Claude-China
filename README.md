@@ -424,8 +424,13 @@ Capture stdout on nonzero exits too. A dry run only previews arguments.
 }
 ```
 
-If the parent knows the answer from the authorized task, it can reply directly.
-Otherwise it should ask the user first. Continue the example in the same directory.
+The parent handles each question. If the task already specifies the YAML
+parser, answer directly. If the choice belongs to the user, offer the options
+through the parent's own interaction tool or chat and wait for their answer.
+Then continue in the same directory with the original profile, child ID and
+explicit model and effort. Check the next status and repeat for new questions.
+See the [two-way conversation examples](src/claude_china/skills/claudec-delegate/references/cli.md#two-way-conversation)
+for handling a choice shared by several children.
 
 ```sh
 claudec skills call team-review -m sonnet --effort high --session 0526d050-dc9e-46d2-9186-552a5647dfe3 -p "The YAML parser. Continue the review."
