@@ -115,6 +115,85 @@ def test_standalone_cli_router_mode_checks_and_clears_proxy(monkeypatch):
     assert "HTTPS_PROXY" not in env and env["NO_PROXY"] == "*" and env['GUARDED'] == '1'
 
 
+@pytest.fixture
+def delegated_router(monkeypatch):
+    from claude_china.desktop import platforms, playwright_guard, terminal_host
+
+    data = {"safety_router_mode": True}
+    monkeypatch.setattr(config, "load_desktop_config", lambda: data)
+    monkeypatch.setattr(platforms, "get_backend", lambda: Mock())
+    monkeypatch.setattr(router, "inspect", lambda *args: {"status": "supported"})
+    monkeypatch.setattr(launcher.sys, "platform", "win32")
+    monkeypatch.setattr(launcher, "find_command", lambda _: "claude.exe")
+    monkeypatch.setattr(terminal_host, "resolve_cli_argv", lambda _: ["claude.exe"])
+    monkeypatch.setattr(playwright_guard, "prepare_environment", lambda env, **kwargs: env)
+    monkeypatch.setattr(playwright_guard, "prepare_router_environment", lambda env: env)
+    monkeypatch.setattr(router_guardian, "cli_targets", lambda argv, env, data: (argv, ["claude.exe"]))
+    monkeypatch.setattr(router_guardian, "stop_session", Mock())
+    monkeypatch.setattr(router_guardian, "start", Mock(return_value={"target": "playwright"}))
+    monkeypatch.setattr(router_guardian, "finish_turn", Mock(return_value=True), raising=False)
+    monkeypatch.setattr(router, "check_ready", Mock())
+    return {"name": "fixture", "type": "claude", "mode": "api", "token": "fixture"}
+
+
+def test_consecutive_turns_finish_their_own_guard_before_returning(delegated_router, monkeypatch):
+    from claude_china.skills import runner
+    from claude_china.skills.results import TurnResult
+
+    active = []
+    def ready(*args):
+        if active:
+            raise router.RouterError("previous guard is still active")
+
+    def start(*args, **kwargs):
+        session = object()
+        active.append(session)
+        return session
+
+    def finish(session):
+        assert active.pop() is session
+        return True
+
+    router.check_ready.side_effect = ready
+    router_guardian.start.side_effect = start
+    router_guardian.finish_turn.side_effect = finish
+    child = Mock(side_effect=[TurnResult("needs_input", "Which file?", "child"),
+                              TurnResult("completed", "done", "child")])
+    monkeypatch.setattr(runner, "run_child", child)
+    for session, expected in [(None, "needs_input"), ("child", "completed")]:
+        result = runner.run_turn(delegated_router, ["-p", "task"], kind="claude", session=session,
+                                 timeout=10, idle_timeout=0)
+        assert result.status == expected and result.session_id == "child"
+        assert not active
+    assert child.call_count == router_guardian.finish_turn.call_count == 2
+    assert all(call.kwargs["delegated"] for call in router_guardian.start.call_args_list)
+    router_guardian.stop_session.assert_not_called()
+
+
+@pytest.mark.parametrize("status", ["completed", "needs_input", "timeout"])
+def test_unconfirmed_release_preserves_child_result_without_rerunning(delegated_router, status):
+    from claude_china.skills.results import TurnResult
+
+    router_guardian.finish_turn.return_value = False
+    child = Mock(return_value=TurnResult(status, "reply", "child", exit_code=0))
+    result = launcher.launch(delegated_router, ["-p", "task"], run_cli=child)
+    child.assert_called_once()
+    router_guardian.finish_turn.assert_called_once_with(router_guardian.start.return_value)
+    router_guardian.stop_session.assert_not_called()
+    assert (result.reply, result.session_id, result.exit_code) == ("reply", "child", 0)
+    if status == "timeout":
+        assert result.status == "timeout"
+    else:
+        assert (result.status, result.reason) == ("blocked", "router_guard_pending")
+
+
+def test_delegated_guard_is_reaped_even_if_child_fails_to_start(delegated_router):
+    with pytest.raises(SystemExit):
+        launcher.launch(delegated_router, ["-p", "task"], run_cli=Mock(side_effect=OSError()))
+    router_guardian.finish_turn.assert_called_once_with(router_guardian.start.return_value)
+    router_guardian.stop_session.assert_not_called()
+
+
 def test_standalone_cli_router_rejects_unknown_by_default(monkeypatch):
     from claude_china.desktop import platforms
     data = {"safety_router_mode": True}

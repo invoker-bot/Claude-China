@@ -82,6 +82,11 @@ returns **one JSON object**. Decode it once, branch on `status` and read `reply`
 and `session_id` directly. The native `exit_code` alone cannot establish success.
 A missing or malformed object is a failed call.
 
+In Windows router mode, Claude and GLM turns wait for their guard to exit.
+If `reason` is `router_guard_pending`, the child already returned. Keep its
+reply and session ID. Check for a surviving protected process or network
+block before continuing. Do not resend the task or disable protection.
+
 | Status | Parent action |
 | --- | --- |
 | `completed` | Use the final `reply`, check relevant changes and report the outcome. |

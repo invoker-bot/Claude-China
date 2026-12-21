@@ -18,6 +18,9 @@ from . import notifications, router_runtime
 
 TARGETS = ('claude', 'playwright')
 REQUEST_NAME = re.compile(r'claudec-router-watch-[a-z0-9_]{8,64}')
+WAIT_TIMEOUT = 0x102
+# Allow an in-flight network probe to finish and the helper to close both WFP sessions.
+TURN_RELEASE_TIMEOUT_MS = 20_000
 
 
 class GuardError(ValueError):
@@ -160,8 +163,8 @@ def cli_targets(argv, env, data):
         raise GuardError('无法确认 Claude 或 Playwright 的程序路径。') from None
 
 
-def start(target, executables, baseline, settings):
-    """Authorize and verify a guardian before launching the protected target."""
+def start(target, executables, baseline, settings, *, delegated=False):
+    """Start a verified guardian. Delegated callers must pair this with finish_turn."""
     if sys.platform != 'win32':
         raise GuardError('路由器运行防护目前仅支持 Windows。')
     from .platforms import windows_wfp
@@ -176,7 +179,7 @@ def start(target, executables, baseline, settings):
         raise GuardError('该对象已有路由器防护，请结束已有会话或先还原。')
     directory = Path(tempfile.mkdtemp(prefix='claudec-router-watch-'))
     request = directory / 'request.json'
-    data = {'schema': 1, 'owner': windows_wfp.current_sid(), 'target': target,
+    data = {'schema': 1, 'owner': windows_wfp.current_sid(), 'target': target, 'delegated': delegated,
             'paths': paths, 'baseline': baseline, 'block_unknown': settings.get('block_unknown') is not False,
             'parent_pid': os.getpid(), 'parent_created': psutil.Process().create_time()}
     raw = json.dumps(data, ensure_ascii=True, separators=(',', ':')).encode('utf-8')
@@ -195,11 +198,14 @@ def start(target, executables, baseline, settings):
                     raise GuardError('无法启动路由器运行防护，请检查管理员授权。')
                 if status(target)['state'] != 'healthy':
                     raise GuardError('无法验证路由器运行防护，请重试或还原。')
-                _atomic_json(_control_file(target), {'directory': str(directory), 'target': target})
-                return {'target': target, 'directory': str(directory)}
-            if kernel.WaitForSingleObject(handle, 0) == 0:
+                session = {'directory': str(directory), 'target': target}
+                _atomic_json(_control_file(target), session)
+                if delegated:
+                    # Only this launcher owns the wait handle. Never persist it.
+                    session['handle'], handle = handle, None
+                return session
+            if kernel.WaitForSingleObject(handle, 100) != WAIT_TIMEOUT:
                 raise GuardError('路由器运行防护未能启动，请检查管理员授权。')
-            time.sleep(.1)
         raise GuardError('路由器运行防护授权超时，已取消启动。')
     except Exception as exc:
         try:
@@ -228,6 +234,23 @@ def _read_control(target):
 def stop_session(session):
     directory = _request_directory(Path(session['directory']) / 'request.json')
     (directory / 'stop').touch(exist_ok=True)
+
+
+def finish_turn(session):
+    """Wait for our own helper to exit normally, without forcing a live guard off."""
+    kernel = _kernel()
+    handle = session.pop('handle')
+    try:
+        directory = _request_directory(Path(session['directory']) / 'request.json')
+        (directory / 'turn-finished').touch(exist_ok=True)
+        if kernel.WaitForSingleObject(handle, TURN_RELEASE_TIMEOUT_MS) != 0:
+            return False
+        # A crashed helper can leave persistent denies. Only a clean state is ready.
+        return status(session['target'])['state'] == 'none'
+    except (OSError, GuardError):
+        return False
+    finally:
+        kernel.CloseHandle(handle)
 
 
 def restore_elevated(target, owner, parent_pid, parent_created):
@@ -314,7 +337,7 @@ def _live_paths(paths):
     return False
 
 
-def _lifecycle(stop, lost, directory, paths, parent_pid, parent_created):
+def _lifecycle(stop, lost, directory, paths, parent_pid, parent_created, delegated=False):
     import psutil
     started = time.monotonic()
     seen = False
@@ -328,6 +351,9 @@ def _lifecycle(stop, lost, directory, paths, parent_pid, parent_created):
             parent_alive = parent.is_running() and abs(parent.create_time() - parent_created) < .01
         except psutil.Error:
             parent_alive = False
+        # Scan after observing completion so the final scan includes any browser
+        # the child started just before exiting.
+        finished = delegated and parent_alive and (directory / 'turn-finished').exists()
         try:
             live = _live_paths(paths)
         except Exception:
@@ -338,6 +364,11 @@ def _lifecycle(stop, lost, directory, paths, parent_pid, parent_created):
         now = time.monotonic()
         if live:
             absent_since = None
+        elif finished:
+            # The launcher reaped the CLI. Even a turn shorter than one process
+            # scan is complete, but a surviving protected browser still wins above.
+            stop.set()
+            return
         elif seen:
             if absent_since is None:
                 absent_since = now
@@ -441,7 +472,8 @@ def run_request(path, digest):
         def ready():
             _signal(directory, 'ready.json', {'ok': True}, owner)
             threading.Thread(target=_lifecycle, args=(stop, lost, directory, data['paths'], data['parent_pid'],
-                                                     data['parent_created']), daemon=True).start()
+                                                     data['parent_created'], data.get('delegated') is True),
+                             daemon=True).start()
         def watch(persistent, dynamic):
             def probe():
                 if not persistent.verify(policies) or not dynamic.verify_router_permits(policies):

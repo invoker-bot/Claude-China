@@ -449,6 +449,13 @@ recover its ID before answering. Never use `--continue` to guess between
 parallel tasks. Check authorization even if an approval is phrased as an
 ordinary question.
 
+In Windows router mode, each Claude or GLM turn waits up to 20 seconds for
+its guard to exit and checks that the network rules have cleared. You can
+resume a completed turn immediately. If release cannot be confirmed, the
+command returns `blocked` with `router_guard_pending` for an otherwise successful
+turn. Keep its reply and session ID. Check the CLI / Playwright guard before
+continuing. Repeating the task could duplicate changes.
+
 The default child deadline is 600 seconds. After 180 seconds without output,
 the runner stops the child and reports `blocked` with `idle_timeout`. Adjust
 these with `--timeout 900 --idle-timeout 300`. Set `--idle-timeout 0` for a

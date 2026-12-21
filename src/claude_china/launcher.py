@@ -361,22 +361,34 @@ def launch(profile_dict, extra_args, use_default_args=True, *, run_cli=None):
         from .desktop import playwright_guard, router_guardian
         from .desktop.terminal_host import resolve_cli_argv
         guardian = None
+        released = False
         try:
             if sys.platform != 'win32':
                 raise router_guardian.GuardError('Claude 路由器运行防护目前仅支持 Windows。')
             full_cmd, targets = router_guardian.cli_targets(resolve_cli_argv(ptype) + final_args, env, data)
-            guardian = router_guardian.start('playwright', targets, report, settings)
+            guardian = router_guardian.start('playwright', targets, report, settings, delegated=run_cli is not None)
             env = playwright_guard.prepare_router_environment(env)
             if run_cli is not None:
-                return run_cli(full_cmd, env)
-            result = subprocess.run(full_cmd, env=env)
+                result = run_cli(full_cmd, env)
+            else:
+                result = subprocess.run(full_cmd, env=env)
         except KeyboardInterrupt:
             sys.exit(130)
         except Exception:
-            if guardian:
+            if guardian and run_cli is None:
                 router_guardian.stop_session(guardian)
             print('无法启动 Claude 路由器运行防护，请检查管理员授权和程序路径。', file=sys.stderr)
             sys.exit(1)
+        finally:
+            if guardian is not None and run_cli is not None:
+                released = router_guardian.finish_turn(guardian)
+        if run_cli is not None:
+            if not released and result.status in ('completed', 'needs_input'):
+                # Keep the reply and session ID. Replaying an executed task can repeat edits.
+                result.status = 'blocked'
+                result.reason = 'router_guard_pending'
+                result.error = 'The child returned but router guard release is unconfirmed. Do not repeat the task.'
+            return result
         sys.exit(result.returncode)
 
     if sys.platform == "win32":

@@ -236,6 +236,69 @@ def test_guardian_start_waits_for_verified_ready_before_returning(tmp_path, monk
     Path(session['directory']).rmdir()
 
 
+@pytest.mark.parametrize("wait_result,state,expected", [
+    (0, "none", True), (0, "blocked", False), (0, "unknown", False),
+    (0, "healthy", False), (258, "none", False), (0xffffffff, "none", False),
+])
+def test_delegated_guard_waits_on_its_process_and_verifies_release(
+        tmp_path, monkeypatch, wait_result, state, expected):
+    import json
+    from claude_china.desktop.platforms import windows_wfp
+
+    exe = tmp_path / "claude.exe"
+    exe.touch()
+    directory = tmp_path / "claudec-router-watch-fixture1"
+    directory.mkdir()
+    monkeypatch.setattr(router_guardian.sys, "platform", "win32")
+    monkeypatch.setattr(router_guardian.tempfile, "mkdtemp", lambda **kw: str(directory))
+    monkeypatch.setattr(router_guardian.tempfile, "gettempdir", lambda: str(tmp_path))
+    monkeypatch.setattr(router_guardian, "_control_file", lambda target: tmp_path / "control.json")
+    monkeypatch.setattr(router_guardian, "status", Mock(side_effect=[
+        {"enabled": False, "state": "none"}, {"enabled": True, "state": "healthy"},
+        {"enabled": state != "none", "state": state},
+    ]))
+    monkeypatch.setattr(windows_wfp, "validate", Mock())
+    monkeypatch.setattr(windows_wfp, "current_sid", lambda: "S-1-5-21-123")
+    kernel = Mock()
+    monkeypatch.setattr(router_guardian, "_kernel", lambda: kernel)
+    monkeypatch.setattr(router_guardian.time, "sleep", lambda *_: pytest.fail("fixed sleep"))
+
+    def open_helper(args):
+        request = Path(args[1])
+        assert json.loads(request.read_text(encoding="utf-8"))["delegated"] is True
+        (directory / "ready.json").write_text('{"ok": true}', encoding="utf-8")
+        return 123
+
+    def wait(handle, ms):
+        assert handle == 123 and 0 < ms <= 20000
+        assert (directory / "turn-finished").is_file()
+        assert not (directory / "stop").exists()
+        return wait_result
+
+    monkeypatch.setattr(windows_wfp, "_open_elevated", open_helper)
+    kernel.WaitForSingleObject.side_effect = wait
+    session = router_guardian.start("playwright", [str(exe)], {}, {}, delegated=True)
+    kernel.CloseHandle.assert_not_called()
+    assert router_guardian.finish_turn(session) is expected
+    kernel.WaitForSingleObject.assert_called_once()
+    kernel.CloseHandle.assert_called_once_with(123)
+
+
+@pytest.mark.parametrize("live", [[False], [True, True, False]])
+def test_finished_turn_waits_for_all_protected_processes_without_restart_grace(tmp_path, monkeypatch, live):
+    import psutil
+    parent = Mock(is_running=Mock(return_value=True), create_time=Mock(return_value=1))
+    monkeypatch.setattr(psutil, "Process", lambda pid: parent)
+    check = Mock(side_effect=live)
+    monkeypatch.setattr(router_guardian, "_live_paths", check)
+    (tmp_path / "turn-finished").touch()
+    stop, lost = Event(), Event()
+    monkeypatch.setattr(stop, "wait", lambda timeout: False)
+    router_guardian._lifecycle(stop, lost, tmp_path, ["example.exe"], 123, 1, delegated=True)
+    assert check.call_count == len(live)
+    assert stop.is_set() and not lost.is_set()
+
+
 def test_guardian_signal_is_created_with_requesting_user_read_access(tmp_path, monkeypatch):
     import json
     import tempfile
